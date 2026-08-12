@@ -1,12 +1,19 @@
 import { NextResponse } from "next/server";
-import { coreFetch, readBoundedJson } from "@/lib/core";
-import { readSession } from "@/lib/session";
+import { authenticatedCoreHeaders, coreFetch, readBoundedJson } from "@/lib/core";
+import { clearSession, readSession } from "@/lib/session";
 import { isAccountPayload } from "@/lib/protocol";
 
-export async function GET() {
+export async function GET(request: Request) {
   const token = await readSession();
   if (!token) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const response = await coreFetch("/v1/account", { headers: { authorization: `Bearer ${token}` } });
+  const response = await coreFetch("/v1/account", { headers: authenticatedCoreHeaders(request, token) });
+  if (response.status === 401) {
+    await clearSession();
+    return NextResponse.json(
+      { error: "unauthorized" },
+      { status: 401, headers: { "Clear-Site-Data": '"cache", "cookies", "storage"' } },
+    );
+  }
   if (!response.ok) return NextResponse.json({ error: "unauthorized" }, { status: response.status });
   let result: unknown;
   try { result = await readBoundedJson(response, 2048); }

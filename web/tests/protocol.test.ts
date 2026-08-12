@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { readFile } from "node:fs/promises";
 import test from "node:test";
 import {
   isAccountPayload,
@@ -6,6 +7,7 @@ import {
   isGeneratedCredential,
   isHostedStripeCheckoutUrl,
   isHostedStripePortalUrl,
+  isInternalServiceSecret,
   isSecurityKeyPayload,
   isUuidV4,
 } from "../src/lib/protocol.ts";
@@ -28,6 +30,15 @@ test("billing redirects allow only exact HTTPS Stripe hosts without credentials 
   assert.equal(isHostedStripePortalUrl("http://billing.stripe.com/p/session"), false);
 });
 
+test("internal service secrets reject short, repetitive, non-ASCII, and oversized material", () => {
+  const generatedShape = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefg";
+  assert.equal(isInternalServiceSecret(generatedShape), true);
+  assert.equal(isInternalServiceSecret("ab".repeat(22)), false);
+  assert.equal(isInternalServiceSecret(generatedShape.slice(0, 42)), false);
+  assert.equal(isInternalServiceSecret(`${generatedShape}\u00e9`), false);
+  assert.equal(isInternalServiceSecret(generatedShape.repeat(7)), false);
+});
+
 test("account protocol rejects extra fields, malformed UUIDs, dates, and billing states", () => {
   const valid = { account_id: accountId, billing_status: "active", created_at: "2026-08-12T12:00:00Z" };
   assert.equal(isAccountPayload(valid), true);
@@ -46,4 +57,18 @@ test("Security Key records require exact fields and an owned v4 record identifie
   assert.equal(isSecurityKeyPayload({ ...valid, status: "revoked" }), false);
   assert.equal(isSecurityKeyPayload({ ...valid, current: "true" }), false);
   assert.equal(isSecurityKeyPayload({ ...valid, security_key: "secret" }), false);
+});
+
+test("core transport rejects redirects before credential bodies can be forwarded", async () => {
+  const source = await readFile(new URL("../src/lib/core.ts", import.meta.url), "utf8");
+  assert.match(source, /redirect:\s*["']error["']/);
+  assert.doesNotMatch(source, /redirect:\s*["']follow["']/);
+});
+
+test("invalid core sessions are erased while transient revocation failures remain retryable", async () => {
+  const accountRoute = await readFile(new URL("../src/app/api/account/route.ts", import.meta.url), "utf8");
+  const logoutRoute = await readFile(new URL("../src/app/api/logout/route.ts", import.meta.url), "utf8");
+  assert.match(accountRoute, /response\.status === 401[\s\S]*await clearSession\(\)/);
+  assert.match(logoutRoute, /response\.status !== 204 && response\.status !== 401/);
+  assert.match(logoutRoute, /await clearSession\(\)/);
 });

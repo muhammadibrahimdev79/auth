@@ -25,6 +25,11 @@ export function isBillingStatus(value: unknown): value is string {
   return typeof value === "string" && BILLING_STATUSES.has(value);
 }
 
+export function isInternalServiceSecret(value: unknown): value is string {
+  return typeof value === "string" && value.length >= 43 && value.length <= 256 &&
+    /^[\x21-\x7e]+$/.test(value) && new Set(value).size >= 12;
+}
+
 export function isTimestamp(value: unknown): value is string {
   return typeof value === "string" && value.length > 0 && value.length <= 64 && Number.isFinite(Date.parse(value));
 }

@@ -1,12 +1,12 @@
 import { NextResponse } from "next/server";
-import { coreFetch, publicCoreError, readBoundedJson, trustedBrowserRequest } from "@/lib/core";
+import { authenticatedCoreHeaders, coreFetch, publicCoreError, readBoundedJson, trustedBrowserRequest } from "@/lib/core";
 import { readSession } from "@/lib/session";
 import { isGeneratedCredential, isSecurityKeyPayload, isUuidV4 } from "@/lib/protocol";
 
-export async function GET() {
+export async function GET(request: Request) {
   const token = await readSession();
   if (!token) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const response = await coreFetch("/v1/security-keys", { headers: { authorization: `Bearer ${token}` } });
+  const response = await coreFetch("/v1/security-keys", { headers: authenticatedCoreHeaders(request, token) });
   if (!response.ok) return NextResponse.json({ error: "unauthorized" }, { status: response.status });
   let result: unknown;
   try { result = await readBoundedJson(response, 16_384); }
@@ -21,7 +21,7 @@ export async function POST(request: Request) {
   if (!trustedBrowserRequest(request)) return NextResponse.json({ error: "Untrusted request origin." }, { status: 403 });
   const token = await readSession();
   if (!token) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
-  const response = await coreFetch("/v1/security-keys", { method: "POST", headers: { authorization: `Bearer ${token}` } });
+  const response = await coreFetch("/v1/security-keys", { method: "POST", headers: authenticatedCoreHeaders(request, token) });
   if (!response.ok) return NextResponse.json({ error: await publicCoreError(response) }, { status: response.status });
   let result: unknown;
   try { result = await readBoundedJson(response, 2048); }

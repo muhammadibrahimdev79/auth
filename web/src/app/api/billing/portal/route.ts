@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { APP_URL, coreFetch, readBoundedJson, trustedBrowserRequest } from "@/lib/core";
+import { APP_URL, authenticatedCoreHeaders, coreFetch, readBoundedJson, trustedBrowserRequest } from "@/lib/core";
 import { readSession } from "@/lib/session";
 import { configuredStripe } from "@/lib/stripe";
 import { isHostedStripePortalUrl } from "@/lib/protocol";
@@ -10,7 +10,7 @@ export async function POST(request: Request) {
   if (!token) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   const stripeConfiguration = configuredStripe();
   if (!stripeConfiguration) return NextResponse.json({ error: "Billing is not configured." }, { status: 503 });
-  const billingResponse = await coreFetch("/v1/billing/portal", { headers: { authorization: `Bearer ${token}` } });
+  const billingResponse = await coreFetch("/v1/billing/portal", { headers: authenticatedCoreHeaders(request, token) });
   if (!billingResponse.ok) return NextResponse.json({ error: "No active billing profile." }, { status: billingResponse.status });
   let billing: unknown;
   try { billing = await readBoundedJson(billingResponse, 1024); }

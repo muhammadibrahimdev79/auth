@@ -4,6 +4,7 @@ OATH is a paid authentication service with an intentionally narrow customer cred
 
 - normal access requires **ID + Security Code + Security Key**;
 - recovery requires **ID + Recovery Key + a new Security Code** and rotates the Security Code, Security Key, and Recovery Key;
+- local and network recovery expose no officer token, administrator key, alternate identity proof, or override path;
 - email, password, social login, magic links, phone numbers, passkeys, and usernames are not account credentials.
 
 Stripe may collect payment and billing-contact details inside its hosted Checkout. Those details
@@ -23,7 +24,9 @@ Browser ──HTTPS──> Next.js / Vercel ──HTTPS──> Rust / Fly.io ─
 The browser never receives a Supabase key, database connection string, or Rust-core service
 secret. Next.js authenticates every `/v1` request with a short-lived HMAC signature binding the
 method, path, body, authorization capability, and forwarded rate-limit identity, plus
-a PostgreSQL-enforced one-time nonce. After the Rust core
+a PostgreSQL-enforced one-time nonce. The Rust core rejects query strings, absolute-form targets,
+unknown route/method pairs, noncanonical content types, and unexpected empty or nonempty bodies
+before signature verification. After the Rust core
 verifies all three login credentials, Next.js validates the returned 576-bit URL-safe session
 capability and stores it in a 15-minute `HttpOnly`, `Secure`, `SameSite=Strict` cookie. Billing is attached to the internal account
 UUID and never becomes an authentication method.
@@ -72,13 +75,24 @@ the root `.env.example` values into your local secret manager and `web/.env.exam
 6. Give the runtime `DATABASE_URL` only to Fly.io. The core refuses owner, superuser, `BYPASSRLS`,
    schema-creator, or unexpected role memberships at startup. OATH tables live in the private
    `oath_private` schema, outside the Supabase Data API, with RLS retained as another boundary.
+   Schema v9 also pins the runtime role's secure search path, timeouts, synchronous commit, RLS,
+   UTF-8, UTC, and transaction defaults; the live pooled connection must match them exactly.
+   Schema v10 replaces table-wide updates with exact column grants and closes the database
+   allowlist over every rate-limit scope used by the core. Schema v11 likewise replaces
+   table-wide inserts with exact column grants, leaving database defaults and immutable lifecycle
+   fields outside the runtime's INSERT authority. Schema v12 applies the same deny-by-default
+   policy to reads. Schema v13 removes direct cleanup deletes and nonce reads from the runtime;
+   an owner-executed routine can delete only already-expired nonce, throttle, and session state.
+   Schema v14 replaces legacy `FOR ALL` RLS policies with the same exact command matrix enforced by
+   runtime privileges.
 
 ## Fly.io security core
 
 1. Change the globally unique `app` value in `fly.toml` if necessary.
 2. Generate independent high-entropy values for the master key and internal service boundary;
    for example, `openssl rand -hex 32` for `OAT_MASTER_SECRET_HEX` and
-   `openssl rand -base64 48` for `OAT_INTERNAL_API_SECRET`. Never derive one from the other.
+   `openssl rand -base64 48` for `OAT_INTERNAL_API_SECRET`. Startup rejects short or structurally
+   low-diversity material. Never derive one from the other.
 3. Configure secrets and deploy:
 
 ```text

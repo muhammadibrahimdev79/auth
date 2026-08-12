@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import Stripe from "stripe";
-import { APP_URL, coreFetch, readBoundedJson, trustedBrowserRequest } from "@/lib/core";
+import { APP_URL, authenticatedCoreHeaders, coreFetch, readBoundedJson, trustedBrowserRequest } from "@/lib/core";
 import { readSession } from "@/lib/session";
 import { configuredStripe } from "@/lib/stripe";
 import { isHostedStripeCheckoutUrl, isHostedStripePortalUrl, isUuidV4 } from "@/lib/protocol";
@@ -44,10 +44,11 @@ export async function POST(request: Request) {
   if (!trustedBrowserRequest(request)) return NextResponse.json({ error: "Untrusted request origin." }, { status: 403 });
   const token = await readSession();
   if (!token) return NextResponse.json({ error: "unauthorized" }, { status: 401 });
+  const coreHeaders = authenticatedCoreHeaders(request, token);
   const stripeConfiguration = configuredStripe();
   if (!stripeConfiguration) return NextResponse.json({ error: "Billing is not configured." }, { status: 503 });
   const { client: stripe, live, price } = stripeConfiguration;
-  const reservationResponse = await coreFetch("/v1/billing/checkout", { method: "POST", headers: { authorization: `Bearer ${token}` } });
+  const reservationResponse = await coreFetch("/v1/billing/checkout", { method: "POST", headers: coreHeaders });
   if (!reservationResponse.ok) return NextResponse.json({ error: "Billing could not be opened." }, { status: reservationResponse.status });
   let reservation: unknown;
   try { reservation = await readBoundedJson(reservationResponse, 2048); }
@@ -90,7 +91,7 @@ export async function POST(request: Request) {
   }
   const finalized = await coreFetch("/v1/billing/checkout", {
     method: "PUT",
-    headers: { authorization: `Bearer ${token}` },
+    headers: coreHeaders,
     body: JSON.stringify({ checkout_generation: reservation.checkout_generation, stripe_checkout_session_id: checkout.id }),
   });
   if (finalized.status !== 204) {

@@ -9,8 +9,15 @@ export function isSessionToken(value: unknown): value is string {
 }
 
 export async function readSession() {
-  const value = (await cookies()).get(sessionCookieName())?.value;
-  return isSessionToken(value) ? value : undefined;
+  const store = await cookies();
+  const value = store.get(sessionCookieName())?.value;
+  if (value === undefined || isSessionToken(value)) return value;
+  store.set(sessionCookieName(), "", { ...sessionCookie, maxAge: 0 });
+  return undefined;
+}
+
+export async function clearSession() {
+  (await cookies()).set(sessionCookieName(), "", { ...sessionCookie, maxAge: 0 });
 }
 
 export const sessionCookie = {

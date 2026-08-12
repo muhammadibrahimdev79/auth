@@ -30,3 +30,11 @@ uuid = { version = "1", features = ["serde", "v4"] }
 
 [dev-dependencies]
 proptest = "1.11"
+
+[profile.release]
+codegen-units = 1
+incremental = false
+lto = "fat"
+overflow-checks = true
+panic = "abort"
+strip = "symbols"

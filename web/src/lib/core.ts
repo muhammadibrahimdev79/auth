@@ -1,6 +1,7 @@
 import "server-only";
 import { createHash, createHmac, randomBytes } from "node:crypto";
 import { isIP } from "node:net";
+import { isInternalServiceSecret } from "@/lib/protocol";
 
 function configuredCoreUrl() {
   const parsed = new URL(process.env.OATH_CORE_URL ?? "http://localhost:8080");
@@ -32,7 +33,9 @@ export const APP_URL = configuredAppUrl();
 
 export async function coreFetch(path: string, init: RequestInit = {}) {
   const internalSecret = process.env.OATH_INTERNAL_API_SECRET;
-  if (!internalSecret) throw new Error("OATH_INTERNAL_API_SECRET is not configured");
+  if (!isInternalServiceSecret(internalSecret)) {
+    throw new Error("OATH_INTERNAL_API_SECRET does not satisfy the service-secret policy");
+  }
   if (!/^\/v1(?:\/[A-Za-z0-9_-]+)+$/.test(path)) throw new Error("coreFetch requires a canonical /v1 path");
   if (init.body !== undefined && typeof init.body !== "string") {
     throw new Error("coreFetch accepts only UTF-8 string request bodies");
@@ -64,6 +67,7 @@ export async function coreFetch(path: string, init: RequestInit = {}) {
       body: body || undefined,
       method,
       cache: "no-store",
+      redirect: "error",
       headers,
       signal: init.signal ?? AbortSignal.timeout(15_000),
     });
@@ -161,4 +165,11 @@ export function clientAddress(request: Request) {
   const candidate = header?.split(",")[0]?.trim() ?? "127.0.0.1";
   // Invalid or unavailable edge metadata shares one fail-closed rate-limit bucket.
   return candidate.length <= 64 && isIP(candidate) !== 0 ? candidate : "0.0.0.0";
+}
+
+export function authenticatedCoreHeaders(request: Request, token: string) {
+  return {
+    authorization: `Bearer ${token}`,
+    "x-oath-client-ip": clientAddress(request),
+  };
 }

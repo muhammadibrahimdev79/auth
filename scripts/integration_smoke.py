@@ -13,8 +13,35 @@ import urllib.error
 import urllib.request
 
 BASE = "http://127.0.0.1:8080"
-SERVICE_SECRET = "integration-service-secret-000000000000"
+SERVICE_SECRET = "integration-service-secret-2026-ABCD-efgh-0123456789"
 CLIENT_HEADERS = {"content-type": "application/json", "x-oath-client-ip": "203.0.113.42"}
+
+
+health_response = urllib.request.urlopen(
+    urllib.request.Request(
+        BASE + "/healthz", headers={"x-request-id": "attacker-controlled"}
+    ),
+    timeout=30,
+)
+assert health_response.status == 200
+assert health_response.headers.get("cache-control") == "no-store"
+assert health_response.headers.get("pragma") == "no-cache"
+assert health_response.headers.get("x-content-type-options") == "nosniff"
+assert health_response.headers.get("referrer-policy") == "no-referrer"
+request_id = health_response.headers.get("x-request-id")
+assert request_id != "attacker-controlled"
+assert request_id is not None and re.fullmatch(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}",
+    request_id,
+)
+health_response.read()
+
+try:
+    urllib.request.urlopen(BASE + "/healthz?probe=1", timeout=30)
+except urllib.error.HTTPError as error:
+    assert error.code == 401, (error.code, error.read())
+else:
+    raise AssertionError("non-canonical health target bypassed internal authentication")
 
 
 def signed_headers(
@@ -51,8 +78,14 @@ def signed_headers(
     }
 
 
-def request(path: str, method: str = "GET", body=None, token: str | None = None):
-    headers = dict(CLIENT_HEADERS)
+def request(
+    path: str,
+    method: str = "GET",
+    body=None,
+    token: str | None = None,
+    client_address: str = CLIENT_HEADERS["x-oath-client-ip"],
+):
+    headers = {"content-type": "application/json", "x-oath-client-ip": client_address}
     if token:
         headers["authorization"] = f"Bearer {token}"
     encoded = None if body is None else json.dumps(body).encode()
@@ -62,6 +95,7 @@ def request(path: str, method: str = "GET", body=None, token: str | None = None)
             method,
             encoded or b"",
             authorization=headers.get("authorization", ""),
+            client_address=client_address,
         )
     )
     response = urllib.request.urlopen(
@@ -72,13 +106,59 @@ def request(path: str, method: str = "GET", body=None, token: str | None = None)
     return response.status, json.loads(payload) if payload else None
 
 
-def expect_status(path: str, expected: int, method="GET", body=None, token=None):
+def expect_status(
+    path: str,
+    expected: int,
+    method="GET",
+    body=None,
+    token=None,
+    client_address: str = CLIENT_HEADERS["x-oath-client-ip"],
+):
     try:
-        request(path, method, body, token)
+        request(path, method, body, token, client_address)
     except urllib.error.HTTPError as error:
         assert error.code == expected, (path, error.code, error.read())
     else:
         raise AssertionError(f"{path} unexpectedly succeeded")
+
+
+query_path = "/v1/account?expanded=true"
+query_headers = dict(CLIENT_HEADERS)
+query_headers.update(signed_headers(query_path, "GET", b""))
+try:
+    urllib.request.urlopen(
+        urllib.request.Request(BASE + query_path, headers=query_headers), timeout=30
+    )
+except urllib.error.HTTPError as error:
+    assert error.code == 401, (error.code, error.read())
+else:
+    raise AssertionError("signed non-canonical query target was accepted")
+
+for path, method, body, content_type in [
+    ("/v1/not-implemented", "GET", b"", "application/json"),
+    ("/v1/account", "GET", b"", None),
+    ("/v1/account", "GET", b"", "text/plain"),
+    ("/v1/account", "GET", b"{}", "application/json"),
+    ("/v1/accounts", "POST", b"", "application/json"),
+]:
+    headers = signed_headers(path, method, body)
+    headers["x-oath-client-ip"] = CLIENT_HEADERS["x-oath-client-ip"]
+    if content_type is not None:
+        headers["content-type"] = content_type
+    try:
+        urllib.request.urlopen(
+            urllib.request.Request(
+                BASE + path,
+                data=body or None,
+                headers=headers,
+                method=method,
+            ),
+            timeout=30,
+        )
+    except urllib.error.HTTPError as error:
+        assert error.code == 401, (path, error.code, error.read())
+    else:
+        raise AssertionError(f"non-canonical signed request shape was accepted: {method} {path}")
 
 
 status, registration = request(
@@ -166,6 +246,31 @@ except urllib.error.HTTPError as error:
     assert error.code == 401, (error.code, error.read())
 else:
     raise AssertionError("client address was not bound to the service signature")
+
+# Even a correctly signed authenticated request must carry the source identity used by the
+# customer-API abuse ceiling; an empty signed address fails before the session lookup.
+missing_address_headers = {
+    "content-type": "application/json",
+    "authorization": f"Bearer {old_session}",
+}
+missing_address_headers.update(
+    signed_headers(
+        "/v1/account",
+        "GET",
+        b"",
+        authorization=missing_address_headers["authorization"],
+        client_address="",
+    )
+)
+try:
+    urllib.request.urlopen(
+        urllib.request.Request(BASE + "/v1/account", headers=missing_address_headers),
+        timeout=30,
+    )
+except urllib.error.HTTPError as error:
+    assert error.code == 401, (error.code, error.read())
+else:
+    raise AssertionError("authenticated customer API request omitted its signed source address")
 
 legacy_headers = dict(CLIENT_HEADERS)
 legacy_headers["authorization"] = f"Bearer {old_session}"
@@ -365,5 +470,23 @@ assert status == 204
 status, _ = request("/v1/sessions/current", "DELETE", token=final_session["session_token"])
 assert status == 204
 expect_status("/v1/account", 401, token=final_session["session_token"])
+
+# The signed-source ceiling executes in middleware before nonce insertion and session lookup.
+# Use an isolated documentation address so this probe cannot consume the functional test budget.
+abuse_source = "198.51.100.77"
+random_session_shape = "A" * 96
+for _ in range(600):
+    expect_status(
+        "/v1/account",
+        401,
+        token=random_session_shape,
+        client_address=abuse_source,
+    )
+expect_status(
+    "/v1/account",
+    429,
+    token=random_session_shape,
+    client_address=abuse_source,
+)
 
 print("PostgreSQL integration journey passed")
