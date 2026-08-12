@@ -1,0 +1,166 @@
+name: verify
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  rust:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: 1.97.1
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
+      - uses: taiki-e/install-action@e40e306b80d964fa5d3792fcbb48bf976d23dce8
+        with:
+          tool: cargo-audit@0.22.2,cargo-deny@0.20.2
+      - run: cargo fmt --all --check
+      - run: cargo test --locked
+      - run: cargo clippy --locked --all-targets -- -D warnings
+      - run: cargo build --locked --release
+      - run: cargo audit
+      - run: cargo deny check
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@0977fd99725f1db4007ccb2928dbb4e90d06cc86 # v6.0.10
+        with:
+          version: 11.16.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version: 24.19.0
+          cache: pnpm
+          cache-dependency-path: web/pnpm-lock.yaml
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm test
+      - run: pnpm lint
+      - run: pnpm audit
+      - run: pnpm build
+
+  container:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: sigstore/cosign-installer@6f9f17788090df1f26f669e9d70d6ae9567deba6 # v4.1.2
+      - name: Verify the signed distroless runtime image
+        run: >-
+          cosign verify
+          gcr.io/distroless/cc-debian12@sha256:adcd20c7b4c988b73cbfbddb26d2eee574571e6d7c9ffea29b3821e0690efb77
+          --certificate-oidc-issuer=https://accounts.google.com
+          --certificate-identity=keyless@distroless.iam.gserviceaccount.com
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f # v3
+      - uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
+        with:
+          context: .
+          push: false
+          tags: oath-security-core:test
+
+  postgres-integration:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    services:
+      postgres:
+        image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
+        env:
+          POSTGRES_USER: oath
+          POSTGRES_PASSWORD: oath-test-password
+          POSTGRES_DB: oath
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U oath -d oath"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      MIGRATION_DATABASE_URL: postgres://oath:oath-test-password@127.0.0.1:5432/oath
+      DATABASE_URL: postgres://oath_app:oath-app-test-password@127.0.0.1:5432/oath
+      OAT_MASTER_SECRET_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+      OAT_INTERNAL_API_SECRET: integration-service-secret-000000000000
+      OAT_ALLOWED_ORIGIN: http://localhost:3000
+      OAT_BIND_ADDRESS: 127.0.0.1:8080
+      OAT_ARGON2_CONCURRENCY: "2"
+      OAT_ALLOW_INSECURE_DATABASE: "true"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@4360b52568e2003a75bf9bc1d59f33a8e3fc893c # stable
+        with:
+          toolchain: 1.97.1
+      - uses: Swatinem/rust-cache@49a0bdc70d2e1b713ca9e2869b211fcce03d3c1c # v2
+      - run: |
+          psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
+          create role anon nologin;
+          create role authenticated nologin;
+          create role service_role nologin bypassrls;
+          SQL
+      - run: |
+          for migration in supabase/migrations/*.sql; do
+            psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
+          done
+      - run: psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "alter role oath_app password 'oath-app-test-password'"
+      - run: psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/verify_postgres_security.sql
+      - run: cargo build --locked
+      - run: |
+          target/debug/auth server > /tmp/oath-server.log 2>&1 &
+          echo $! > /tmp/oath-server.pid
+          for attempt in $(seq 1 30); do
+            curl --fail --silent http://127.0.0.1:8080/healthz && break
+            sleep 1
+          done
+          curl --fail --silent http://127.0.0.1:8080/healthz
+      - run: python3 scripts/integration_smoke.py
+      - name: Prove cross-account sessions are rejected by PostgreSQL
+        run: |
+          if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
+            insert into oath_private.oath_sessions
+              (account_id, authenticating_key_id, token_fingerprint, expires_at)
+            select a.account_id, k.key_id, repeat('f', 64), now() + interval '5 minutes'
+            from oath_private.oath_accounts a
+            join oath_private.oath_security_keys k on k.account_id <> a.account_id
+            limit 1;
+          "; then
+            echo 'cross-account session insertion unexpectedly succeeded' >&2
+            exit 1
+          fi
+          echo 'cross-account session ownership constraint rejected the insertion'
+      - if: always()
+        run: cat /tmp/oath-server.log
+
+  secret-scan:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Install checksum-verified Gitleaks 8.30.1
+        run: |
+          curl --fail --silent --show-error --location \
+            --output gitleaks.tar.gz \
+            https://github.com/gitleaks/gitleaks/releases/download/v8.30.1/gitleaks_8.30.1_linux_x64.tar.gz
+          echo '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb  gitleaks.tar.gz' | sha256sum --check --strict
+          tar --extract --gzip --file gitleaks.tar.gz gitleaks
+      - run: ./gitleaks git . --redact --no-banner

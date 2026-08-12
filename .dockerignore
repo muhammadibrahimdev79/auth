@@ -1,0 +1,14 @@
+.git
+.github
+target
+web
+fuzz
+scripts
+supabase
+auth.db*
+.env*
+README.md
+SECURITY.md
+FUZZING.md
+openapi.yaml
+fly.toml

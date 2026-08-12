@@ -1,0 +1,32 @@
+# Delay ordinary new releases for three days to reduce dependency-confusion/account-takeover risk.
+minimumReleaseAge: 4320
+minimumReleaseAgeStrict: true
+# Audited security patches may bypass the delay so known vulnerabilities are not retained.
+minimumReleaseAgeExclude:
+  - '@tootallnate/once@2.0.1'
+  - ajv@8.18.0
+  - js-yaml@4.3.1
+  - minimatch@10.2.3
+  - path-to-regexp@6.3.0 || 8.4.0
+  - smol-toml@1.6.1
+  - tar@7.5.21
+  - undici@6.28.0
+
+# pnpm 11 denies every unreviewed install script. Only these audited exact versions may build.
+allowBuilds:
+  esbuild@0.27.0: true
+  unrs-resolver@1.12.2: true
+
+# Vercel CLI 58.9.0 currently declares vulnerable transitive ranges; force patched API-compatible lines.
+overrides:
+  '@tootallnate/once@<2.0.1': 2.0.1
+  'ajv@>=7.0.0-alpha.0 <8.18.0': 8.18.0
+  'js-yaml@>=4.0.0 <4.3.1': 4.3.1
+  'minimatch@>=10.0.0 <10.2.3': 10.2.3
+  'path-to-regexp@>=4.0.0 <6.3.0': 6.3.0
+  'path-to-regexp@>=8.0.0 <8.4.0': 8.4.0
+  'smol-toml@<1.6.1': 1.6.1
+  'tar@<7.5.21': 7.5.21
+  'vercel>undici': 6.28.0
+  '@vercel/node>undici': 6.28.0
+  'undici@>=6.0.0 <6.28.0': 6.28.0

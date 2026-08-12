@@ -1,19 +1,14 @@
-# Fuzzing and verification
+# Robustness and verification
 
-Install nightly Rust and cargo-fuzz, then list or run targets from the repository root:
+The single executable includes a self-contained robustness smoke mode. Run it from the repository
+root:
 
 ```text
-cargo install cargo-fuzz
-cargo fuzz list
-cargo fuzz run credential_validation
-cargo fuzz run authentication_input
-cargo fuzz run recovery_request
-cargo fuzz run migration_version
-cargo fuzz run audit_chain
-cargo fuzz run fingerprinting
+cargo run --release -- fuzz-smoke
 ```
 
-Corpus and crash artifacts are ignored. Targets use a fixed non-production fuzz key and never read
+The mode sends 1,000 generated inputs through credential validation, authentication fingerprints,
+recovery requests, schema migration, and audit chaining. It uses a fixed non-production key and never reads
 deployment secrets. Keep useful minimized regression inputs in a separately reviewed test fixture;
 never copy real credentials into a fuzz corpus.
 
@@ -32,5 +27,5 @@ cargo audit
 Run the production Argon2 microbenchmark with:
 
 ```text
-cargo run --release --bin argon2_bench
+cargo run --release -- argon2-bench
 ```

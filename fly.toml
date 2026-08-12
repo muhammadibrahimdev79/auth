@@ -1,0 +1,38 @@
+app = "oath-security-core"
+primary_region = "nrt"
+kill_signal = "SIGTERM"
+kill_timeout = "30s"
+
+[build]
+  dockerfile = "Dockerfile"
+
+[env]
+  OAT_BIND_ADDRESS = "0.0.0.0:8080"
+  OAT_ARGON2_CONCURRENCY = "2"
+  OAT_KEY_VERSION = "1"
+  RUST_LOG = "auth=info,tower_http=info"
+
+[http_service]
+  internal_port = 8080
+  force_https = true
+  auto_stop_machines = "stop"
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ["app"]
+
+  [http_service.concurrency]
+    type = "requests"
+    soft_limit = 20
+    hard_limit = 25
+
+  [[http_service.checks]]
+    interval = "30s"
+    timeout = "5s"
+    grace_period = "20s"
+    method = "GET"
+    path = "/healthz"
+
+[[vm]]
+  size = "shared-cpu-1x"
+  memory = "1gb"
+  persist_rootfs = "never"

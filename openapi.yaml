@@ -1,0 +1,288 @@
+openapi: 3.1.0
+info:
+  title: OATH Security Core
+  version: 0.1.0
+  description: Authentication API whose only customer credentials are ID, Security Code, Security Key, and Recovery Key.
+servers:
+  - url: https://oath-security-core.fly.dev
+security:
+  - internalSignature: []
+    internalTimestamp: []
+    internalNonce: []
+    internalContentDigest: []
+paths:
+  /healthz:
+    get:
+      operationId: health
+      security: []
+      responses:
+        "200": { description: Database and service are reachable }
+        "503": { description: Continuous audit-integrity verification is unhealthy }
+  /v1/accounts:
+    post:
+      operationId: registerAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [security_code]
+              properties:
+                security_code: { type: string, pattern: "^[0-9]{9}$" }
+      responses:
+        "201":
+          description: Credentials generated and returned once
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Registration" }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/Busy" }
+  /v1/sessions:
+    post:
+      operationId: createSession
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Login" }
+      responses:
+        "200":
+          description: Short-lived opaque session
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Session" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/Busy" }
+  /v1/sessions/current:
+    delete:
+      operationId: revokeSession
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      responses:
+        "204": { description: Session revoked; retrying the same revocation is idempotent }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/account:
+    get:
+      operationId: getAccount
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      responses:
+        "200":
+          description: Authenticated account metadata
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/Account" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+  /v1/recovery:
+    post:
+      operationId: recoverAccount
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Recovery" }
+      responses:
+        "200":
+          description: All access credentials rotated; new values returned once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [security_key, recovery_key]
+                properties:
+                  security_key: { $ref: "#/components/schemas/SecurityKey" }
+                  recovery_key: { $ref: "#/components/schemas/RecoveryKey" }
+        "400": { description: The replacement Security Code is malformed or unchanged }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+        "429": { $ref: "#/components/responses/Busy" }
+  /v1/security-keys:
+    get:
+      operationId: listSecurityKeys
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      responses:
+        "200":
+          description: Security Key records without credential material
+          content:
+            application/json:
+              schema:
+                type: array
+                items: { $ref: "#/components/schemas/SecurityKeyRecord" }
+    post:
+      operationId: createSecurityKey
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      responses:
+        "201":
+          description: A new Security Key returned once
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [key_id, security_key]
+                properties:
+                  key_id: { type: string, format: uuid }
+                  security_key: { $ref: "#/components/schemas/SecurityKey" }
+        "400": { description: The account already has ten active Security Keys }
+        "429": { $ref: "#/components/responses/Busy" }
+  /v1/security-keys/{key_id}:
+    delete:
+      operationId: banSecurityKey
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      parameters:
+        - in: path
+          name: key_id
+          required: true
+          schema: { type: string, format: uuid }
+      responses:
+        "204": { description: Security Key banned and its sessions revoked }
+        "400": { description: Current or last active Security Key cannot be banned }
+        "404": { description: Security Key record not found }
+  /v1/security-code:
+    put:
+      operationId: changeSecurityCode
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [new_security_code]
+              properties:
+                new_security_code: { $ref: "#/components/schemas/SecurityCode" }
+      responses:
+        "204": { description: Security Code changed and all sessions revoked }
+        "400": { $ref: "#/components/responses/BadRequest" }
+        "429": { $ref: "#/components/responses/Busy" }
+  /v1/billing/checkout:
+    post:
+      operationId: reserveBillingCheckout
+      description: Atomically returns the current portal, resumable Checkout Session, pending lease, or a new checkout generation for the authenticated account.
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      responses:
+        "200":
+          description: Account-bound billing action
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/BillingCheckoutReservation" }
+        "401": { $ref: "#/components/responses/Unauthorized" }
+    put:
+      operationId: finalizeBillingCheckout
+      description: Binds a Stripe Checkout Session to its still-live account checkout generation.
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [checkout_generation, stripe_checkout_session_id]
+              properties:
+                checkout_generation: { type: string, format: uuid }
+                stripe_checkout_session_id: { type: string, pattern: "^cs_(test_|live_)[A-Za-z0-9_]+$" }
+      responses:
+        "204": { description: Checkout Session bound to the reservation }
+        "409": { description: Reservation expired, changed, or acquired a subscription }
+  /v1/billing/portal:
+    get:
+      operationId: getBillingPortalCustomer
+      security: [{ internalSignature: [], internalTimestamp: [], internalNonce: [], internalContentDigest: [], bearerSession: [] }]
+      responses:
+        "200": { description: Stripe Customer for an authenticated account with a current subscription }
+        "409": { description: No current billing profile is available }
+components:
+  securitySchemes:
+    internalSignature:
+      type: apiKey
+      in: header
+      name: x-oath-signature
+      description: Lowercase HMAC-SHA256 over the versioned timestamp, nonce, method, path, content digest, authorization-header digest, and client-address-header digest canonical request.
+    internalTimestamp:
+      type: apiKey
+      in: header
+      name: x-oath-timestamp
+      description: Canonical Unix timestamp accepted only within a 30-second window.
+    internalNonce:
+      type: apiKey
+      in: header
+      name: x-oath-nonce
+      description: Fresh 32-byte unpadded URL-safe Base64 nonce consumed exactly once across all core instances.
+    internalContentDigest:
+      type: apiKey
+      in: header
+      name: x-oath-content-sha256
+      description: Lowercase SHA-256 digest of the exact HTTP request body bytes.
+    bearerSession:
+      type: http
+      scheme: bearer
+      description: 96-character, 576-bit, unpadded URL-safe Base64 session capability; not a customer login credential.
+  schemas:
+    Id: { type: string, minLength: 99, maxLength: 99 }
+    SecurityCode: { type: string, pattern: "^[0-9]{9}$" }
+    SecurityKey: { type: string, minLength: 999, maxLength: 999 }
+    RecoveryKey: { type: string, minLength: 77, maxLength: 77 }
+    Login:
+      type: object
+      additionalProperties: false
+      required: [id, security_code, security_key]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        security_code: { $ref: "#/components/schemas/SecurityCode" }
+        security_key: { $ref: "#/components/schemas/SecurityKey" }
+    Recovery:
+      type: object
+      additionalProperties: false
+      required: [id, recovery_key, new_security_code]
+      properties:
+        id: { $ref: "#/components/schemas/Id" }
+        recovery_key: { $ref: "#/components/schemas/RecoveryKey" }
+        new_security_code: { $ref: "#/components/schemas/SecurityCode" }
+    Registration:
+      type: object
+      required: [account_id, id, security_key, recovery_key, billing_status]
+      properties:
+        account_id: { type: string, format: uuid }
+        id: { $ref: "#/components/schemas/Id" }
+        security_key: { $ref: "#/components/schemas/SecurityKey" }
+        recovery_key: { $ref: "#/components/schemas/RecoveryKey" }
+        billing_status: { type: string, const: unpaid }
+    Account:
+      type: object
+      required: [account_id, billing_status, created_at]
+      properties:
+        account_id: { type: string, format: uuid }
+        billing_status: { type: string, enum: [trialing, active, past_due, paused, canceled, unpaid, incomplete, incomplete_expired] }
+        created_at: { type: string }
+    BillingCheckoutReservation:
+      type: object
+      additionalProperties: false
+      required: [account_id, action, stripe_customer_id, checkout_generation, stripe_checkout_session_id]
+      properties:
+        account_id: { type: string, format: uuid }
+        action: { type: string, enum: [create, checkout, pending, portal] }
+        stripe_customer_id: { type: [string, "null"], pattern: "^cus_[A-Za-z0-9_]+$" }
+        checkout_generation: { type: [string, "null"], format: uuid }
+        stripe_checkout_session_id: { type: [string, "null"], pattern: "^cs_(test_|live_)[A-Za-z0-9_]+$" }
+    Session:
+      type: object
+      required: [session_token, expires_at, account]
+      properties:
+        session_token: { type: string, minLength: 96, maxLength: 96, pattern: "^[A-Za-z0-9_-]{96}$" }
+        expires_at: { type: integer, format: int64 }
+        account: { $ref: "#/components/schemas/Account" }
+    SecurityKeyRecord:
+      type: object
+      required: [key_id, status, created_at, current]
+      properties:
+        key_id: { type: string, format: uuid }
+        status: { type: string, enum: [active, banned] }
+        created_at: { type: string }
+        current: { type: boolean }
+  responses:
+    BadRequest:
+      description: Request shape or credential format is invalid
+    Unauthorized:
+      description: Credential or session verification failed without identifying which value failed
+    Busy:
+      description: The bounded Argon2 admission limit is full; retry later
