@@ -4,7 +4,8 @@ import { isIP } from "node:net";
 import { isInternalServiceSecret } from "@/lib/protocol";
 
 function configuredCoreUrl() {
-  const parsed = new URL(process.env.OATH_CORE_URL ?? "http://localhost:8080");
+  const configured = process.env.OATH_CORE_URL?.trim() || "http://localhost:8080";
+  const parsed = new URL(configured);
   const loopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1";
   if (process.env.NODE_ENV === "production" && !loopback && parsed.protocol !== "https:") {
     throw new Error("OATH_CORE_URL must use HTTPS outside local development");
@@ -18,7 +19,9 @@ function configuredCoreUrl() {
 export const CORE_URL = configuredCoreUrl();
 
 function configuredAppUrl() {
-  const parsed = new URL(process.env.NEXT_PUBLIC_APP_URL ?? "http://localhost:3000");
+  const configured = process.env.NEXT_PUBLIC_APP_URL?.trim();
+  const vercelHost = process.env.VERCEL_PROJECT_PRODUCTION_URL?.trim() || process.env.VERCEL_URL?.trim();
+  const parsed = new URL(configured || (vercelHost ? `https://${vercelHost}` : "http://localhost:3000"));
   const loopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1";
   if (process.env.NODE_ENV === "production" && (!loopback || process.env.VERCEL) && parsed.protocol !== "https:") {
     throw new Error("NEXT_PUBLIC_APP_URL must use HTTPS in production");
