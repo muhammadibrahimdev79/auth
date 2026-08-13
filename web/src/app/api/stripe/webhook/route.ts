@@ -23,8 +23,8 @@ export async function POST(request: Request) {
   if (["customer.subscription.created", "customer.subscription.updated", "customer.subscription.deleted"].includes(event.type)) {
     const received = event.data.object as Stripe.Subscription;
     const subscription = await stripe.subscriptions.retrieve(received.id);
-    const accountId = subscription.metadata.oath_account_id;
-    const checkoutGeneration = subscription.metadata.oath_checkout_generation;
+    const accountId = subscription.metadata.auth_account_id;
+    const checkoutGeneration = subscription.metadata.auth_checkout_generation;
     const status: unknown = subscription.status;
     const validPlan = !subscription.items.has_more && subscription.items.data.length === 1 &&
       subscription.items.data[0]?.price.id === price && subscription.items.data[0]?.quantity === 1;

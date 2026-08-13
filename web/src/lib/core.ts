@@ -4,14 +4,14 @@ import { isIP } from "node:net";
 import { isInternalServiceSecret } from "@/lib/protocol";
 
 function configuredCoreUrl() {
-  const configured = process.env.OATH_CORE_URL?.trim() || "http://localhost:8080";
+  const configured = process.env.AUTH_CORE_URL?.trim() || "http://localhost:8080";
   const parsed = new URL(configured);
   const loopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1" || parsed.hostname === "::1";
   if (process.env.NODE_ENV === "production" && !loopback && parsed.protocol !== "https:") {
-    throw new Error("OATH_CORE_URL must use HTTPS outside local development");
+    throw new Error("AUTH_CORE_URL must use HTTPS outside local development");
   }
   if (parsed.username || parsed.password || parsed.search || parsed.hash || (parsed.pathname !== "/" && parsed.pathname !== "")) {
-    throw new Error("OATH_CORE_URL must be a bare origin without credentials, path, query, or fragment");
+    throw new Error("AUTH_CORE_URL must be a bare origin without credentials, path, query, or fragment");
   }
   return parsed.origin;
 }
@@ -35,9 +35,9 @@ function configuredAppUrl() {
 export const APP_URL = configuredAppUrl();
 
 export async function coreFetch(path: string, init: RequestInit = {}) {
-  const internalSecret = process.env.OATH_INTERNAL_API_SECRET;
+  const internalSecret = process.env.AUTH_INTERNAL_API_SECRET;
   if (!isInternalServiceSecret(internalSecret)) {
-    throw new Error("OATH_INTERNAL_API_SECRET does not satisfy the service-secret policy");
+    throw new Error("AUTH_INTERNAL_API_SECRET does not satisfy the service-secret policy");
   }
   if (!/^\/v1(?:\/[A-Za-z0-9_-]+)+$/.test(path)) throw new Error("coreFetch requires a canonical /v1 path");
   if (init.body !== undefined && typeof init.body !== "string") {
@@ -47,23 +47,23 @@ export async function coreFetch(path: string, init: RequestInit = {}) {
   const body = typeof init.body === "string" ? init.body : "";
   const headers = new Headers(init.headers);
   const authorization = headers.get("authorization") ?? "";
-  const clientAddress = headers.get("x-oath-client-ip") ?? "";
+  const clientAddress = headers.get("x-auth-client-ip") ?? "";
   const timestamp = Math.floor(Date.now() / 1000).toString();
   const nonce = randomBytes(32).toString("base64url");
   const contentDigest = createHash("sha256").update(body, "utf8").digest("hex");
   const authorizationDigest = createHash("sha256").update(authorization, "utf8").digest("hex");
   const clientAddressDigest = createHash("sha256").update(clientAddress, "utf8").digest("hex");
   const signingKey = createHmac("sha256", internalSecret)
-    .update("OATH_INTERNAL_REQUEST_SIGNING_KEY/v1", "utf8")
+    .update("AUTH_INTERNAL_REQUEST_SIGNING_KEY/v1", "utf8")
     .digest();
-  const canonical = `OATH-INTERNAL/v2\n${timestamp}\n${nonce}\n${method}\n${path}\n${contentDigest}\n${authorizationDigest}\n${clientAddressDigest}`;
+  const canonical = `AUTH-INTERNAL/v2\n${timestamp}\n${nonce}\n${method}\n${path}\n${contentDigest}\n${authorizationDigest}\n${clientAddressDigest}`;
   const signature = createHmac("sha256", signingKey).update(canonical, "utf8").digest("hex");
   headers.set("content-type", "application/json");
-  headers.delete("x-oath-internal-secret");
-  headers.set("x-oath-timestamp", timestamp);
-  headers.set("x-oath-nonce", nonce);
-  headers.set("x-oath-content-sha256", contentDigest);
-  headers.set("x-oath-signature", signature);
+  headers.delete("x-auth-internal-secret");
+  headers.set("x-auth-timestamp", timestamp);
+  headers.set("x-auth-nonce", nonce);
+  headers.set("x-auth-content-sha256", contentDigest);
+  headers.set("x-auth-signature", signature);
   try {
     return await fetch(`${CORE_URL}${path}`, {
       ...init,
@@ -90,7 +90,7 @@ export function publicError(status: number, code?: string) {
   if (status === 400 && code === "active_security_key_limit_reached") return "Ban an unused Security Key before creating another.";
   if (status === 400 && code === "cannot_ban_current_security_key") return "Sign in with another Security Key before banning this one.";
   if (status === 400 && code === "cannot_ban_last_security_key") return "The last active Security Key cannot be banned.";
-  return "OATH could not complete the request. Please try again.";
+  return "AUTH could not complete the request. Please try again.";
 }
 
 export async function publicCoreError(response: Response) {
@@ -173,6 +173,6 @@ export function clientAddress(request: Request) {
 export function authenticatedCoreHeaders(request: Request, token: string) {
   return {
     authorization: `Bearer ${token}`,
-    "x-oath-client-ip": clientAddress(request),
+    "x-auth-client-ip": clientAddress(request),
   };
 }

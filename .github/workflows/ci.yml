@@ -73,7 +73,7 @@ jobs:
         with:
           context: .
           push: false
-          tags: oath-security-core:test
+          tags: auth-security-core:test
 
   postgres-integration:
     runs-on: ubuntu-24.04
@@ -82,25 +82,25 @@ jobs:
       postgres:
         image: postgres:17-alpine@sha256:742f40ea20b9ff2ff31db5458d127452988a2164df9e17441e191f3b72252193
         env:
-          POSTGRES_USER: oath
-          POSTGRES_PASSWORD: oath-test-password
-          POSTGRES_DB: oath
+          POSTGRES_USER: auth
+          POSTGRES_PASSWORD: auth-test-password
+          POSTGRES_DB: auth
         ports:
           - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U oath -d oath"
+          --health-cmd "pg_isready -U auth -d auth"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 10
     env:
-      MIGRATION_DATABASE_URL: postgres://oath:oath-test-password@127.0.0.1:5432/oath
-      DATABASE_URL: postgres://oath_app:oath-app-test-password@127.0.0.1:5432/oath
-      OAT_MASTER_SECRET_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
-      OAT_INTERNAL_API_SECRET: integration-service-secret-2026-ABCD-efgh-0123456789
-      OAT_ALLOWED_ORIGIN: http://localhost:3000
-      OAT_BIND_ADDRESS: 127.0.0.1:8080
-      OAT_ARGON2_CONCURRENCY: "2"
-      OAT_ALLOW_INSECURE_DATABASE: "true"
+      MIGRATION_DATABASE_URL: postgres://auth:auth-test-password@127.0.0.1:5432/auth
+      DATABASE_URL: postgres://auth_app:auth-app-test-password@127.0.0.1:5432/auth
+      AUTH_MASTER_SECRET_HEX: 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f
+      AUTH_INTERNAL_API_SECRET: integration-service-secret-2026-ABCD-efgh-0123456789
+      AUTH_ALLOWED_ORIGIN: http://localhost:3000
+      AUTH_BIND_ADDRESS: 127.0.0.1:8080
+      AUTH_ARGON2_CONCURRENCY: "2"
+      AUTH_ALLOW_INSECURE_DATABASE: "true"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -119,12 +119,12 @@ jobs:
           for migration in supabase/migrations/*.sql; do
             psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f "$migration"
           done
-      - run: psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "alter role oath_app password 'oath-app-test-password'"
+      - run: psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -c "alter role auth_app password 'auth-app-test-password'"
       - run: psql "$MIGRATION_DATABASE_URL" -v ON_ERROR_STOP=1 -f scripts/verify_postgres_security.sql
       - run: cargo build --locked
       - run: |
-          target/debug/auth server > /tmp/oath-server.log 2>&1 &
-          echo $! > /tmp/oath-server.pid
+          target/debug/auth server > /tmp/auth-server.log 2>&1 &
+          echo $! > /tmp/auth-server.pid
           for attempt in $(seq 1 30); do
             curl --fail --silent http://127.0.0.1:8080/healthz && break
             sleep 1
@@ -134,11 +134,11 @@ jobs:
       - name: Prove cross-account sessions are rejected by PostgreSQL
         run: |
           if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
-            insert into oath_private.oath_sessions
+            insert into auth_private.auth_sessions
               (account_id, authenticating_key_id, token_fingerprint, expires_at)
             select a.account_id, k.key_id, repeat('f', 64), now() + interval '5 minutes'
-            from oath_private.oath_accounts a
-            join oath_private.oath_security_keys k on k.account_id <> a.account_id
+            from auth_private.auth_accounts a
+            join auth_private.auth_security_keys k on k.account_id <> a.account_id
             limit 1;
           "; then
             echo 'cross-account session insertion unexpectedly succeeded' >&2
@@ -148,19 +148,19 @@ jobs:
       - name: Prove runtime UPDATE authority is column-scoped
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          update oath_private.oath_accounts
+          update auth_private.auth_accounts
             set failed_auth_attempts=failed_auth_attempts where false;
-          update oath_private.oath_security_keys set status=status where false;
-          update oath_private.oath_recovery_credentials set status=status where false;
-          update oath_private.oath_sessions set revoked_at=revoked_at where false;
-          update oath_private.oath_rate_limits set attempts=attempts where false;
+          update auth_private.auth_security_keys set status=status where false;
+          update auth_private.auth_recovery_credentials set status=status where false;
+          update auth_private.auth_sessions set revoked_at=revoked_at where false;
+          update auth_private.auth_rate_limits set attempts=attempts where false;
           SQL
           for statement in \
-            "update oath_private.oath_accounts set account_id=account_id where false" \
-            "update oath_private.oath_security_keys set account_id=account_id where false" \
-            "update oath_private.oath_recovery_credentials set recovery_key_hash=recovery_key_hash where false" \
-            "update oath_private.oath_sessions set expires_at=expires_at where false" \
-            "update oath_private.oath_rate_limits set client_fingerprint=client_fingerprint where false"
+            "update auth_private.auth_accounts set account_id=account_id where false" \
+            "update auth_private.auth_security_keys set account_id=account_id where false" \
+            "update auth_private.auth_recovery_credentials set recovery_key_hash=recovery_key_hash where false" \
+            "update auth_private.auth_sessions set expires_at=expires_at where false" \
+            "update auth_private.auth_rate_limits set client_fingerprint=client_fingerprint where false"
           do
             if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "$statement"; then
               echo "forbidden runtime update unexpectedly succeeded: $statement" >&2
@@ -171,51 +171,51 @@ jobs:
       - name: Prove runtime INSERT authority is column-scoped
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
-          insert into oath_private.oath_accounts
+          insert into auth_private.auth_accounts
             (account_id,id_hash,id_fingerprint,id_key_version,
              security_code_hash,security_code_key_version)
             select '00000000-0000-0000-0000-000000000001'::uuid,'h','f',1,'h',1
             where false;
-          insert into oath_private.oath_security_keys
+          insert into auth_private.auth_security_keys
             (key_id,account_id,security_key_hash,security_key_fingerprint,
              security_key_key_version)
             select '00000000-0000-0000-0000-000000000002'::uuid,
                    '00000000-0000-0000-0000-000000000001'::uuid,'h','f',1
             where false;
-          insert into oath_private.oath_recovery_credentials
+          insert into auth_private.auth_recovery_credentials
             (account_id,recovery_key_hash,recovery_key_fingerprint,recovery_key_key_version)
             select '00000000-0000-0000-0000-000000000001'::uuid,'h','f',1
             where false;
-          insert into oath_private.oath_sessions
+          insert into auth_private.auth_sessions
             (account_id,authenticating_key_id,token_fingerprint,expires_at)
             select '00000000-0000-0000-0000-000000000001'::uuid,
                    '00000000-0000-0000-0000-000000000002'::uuid,'f',now()
             where false;
-          insert into oath_private.oath_audit_events
+          insert into auth_private.auth_audit_events
             (event_id,account_id,event_type,occurred_at,previous_event_mac,event_mac,
              audit_key_version,metadata)
             overriding system value
             select 1,null::uuid,'probe',now(),'GENESIS',repeat('a',64),1,'{}'::jsonb
             where false;
-          insert into oath_private.oath_billing_events
+          insert into auth_private.auth_billing_events
             (stripe_event_id,account_id,stripe_created_at,stripe_subscription_id,
              checkout_generation)
             select 'evt_probe','00000000-0000-0000-0000-000000000001'::uuid,1,
                    null::text,null::uuid
             where false;
-          insert into oath_private.oath_rate_limits(scope,client_fingerprint)
+          insert into auth_private.auth_rate_limits(scope,client_fingerprint)
             select 'login',repeat('a',64) where false;
-          insert into oath_private.oath_internal_request_nonces(nonce_fingerprint,expires_at)
+          insert into auth_private.auth_internal_request_nonces(nonce_fingerprint,expires_at)
             select repeat('a',64),now()+interval '2 minutes' where false;
           SQL
           for statement in \
-            "insert into oath_private.oath_accounts(created_at) select now() where false" \
-            "insert into oath_private.oath_security_keys(status) select 'active' where false" \
-            "insert into oath_private.oath_recovery_credentials(status) select 'active' where false" \
-            "insert into oath_private.oath_sessions(revoked_at) select null::timestamptz where false" \
-            "insert into oath_private.oath_billing_events(processed_at) select now() where false" \
-            "insert into oath_private.oath_rate_limits(attempts) select 1 where false" \
-            "insert into oath_private.oath_internal_request_nonces(created_at) select now() where false"
+            "insert into auth_private.auth_accounts(created_at) select now() where false" \
+            "insert into auth_private.auth_security_keys(status) select 'active' where false" \
+            "insert into auth_private.auth_recovery_credentials(status) select 'active' where false" \
+            "insert into auth_private.auth_sessions(revoked_at) select null::timestamptz where false" \
+            "insert into auth_private.auth_billing_events(processed_at) select now() where false" \
+            "insert into auth_private.auth_rate_limits(attempts) select 1 where false" \
+            "insert into auth_private.auth_internal_request_nonces(created_at) select now() where false"
           do
             if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "$statement"; then
               echo "forbidden runtime insert unexpectedly succeeded: $statement" >&2
@@ -227,7 +227,7 @@ jobs:
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 <<'SQL'
           select singleton,version
-            from oath_private.oath_schema_metadata where false;
+            from auth_private.auth_schema_metadata where false;
           select account_id,id_hash,id_fingerprint,id_key_version,
                  security_code_hash,security_code_key_version,
                  failed_auth_attempts,throttle_until,
@@ -235,30 +235,30 @@ jobs:
                  billing_status,stripe_customer_id,stripe_subscription_id,
                  created_at,checkout_generation,checkout_lease_expires_at,
                  stripe_checkout_session_id
-            from oath_private.oath_accounts where false;
+            from auth_private.auth_accounts where false;
           select key_id,account_id,security_key_hash,security_key_fingerprint,
                  security_key_key_version,status,created_at
-            from oath_private.oath_security_keys where false;
+            from auth_private.auth_security_keys where false;
           select recovery_id,account_id,recovery_key_hash,recovery_key_fingerprint,
                  recovery_key_key_version,status
-            from oath_private.oath_recovery_credentials where false;
+            from auth_private.auth_recovery_credentials where false;
           select session_id,account_id,authenticating_key_id,token_fingerprint,
                  expires_at,created_at,revoked_at
-            from oath_private.oath_sessions where false;
+            from auth_private.auth_sessions where false;
           select event_id,account_id,event_type,occurred_at,previous_event_mac,event_mac,
                  audit_key_version,metadata
-            from oath_private.oath_audit_events where false;
-          select stripe_event_id from oath_private.oath_billing_events where false;
+            from auth_private.auth_audit_events where false;
+          select stripe_event_id from auth_private.auth_billing_events where false;
           select scope,client_fingerprint,window_started_at,attempts
-            from oath_private.oath_rate_limits where false;
+            from auth_private.auth_rate_limits where false;
           SQL
           for statement in \
-            "select updated_at from oath_private.oath_accounts where false" \
-            "select banned_at from oath_private.oath_security_keys where false" \
-            "select revoked_at from oath_private.oath_recovery_credentials where false" \
-            "select processed_at from oath_private.oath_billing_events where false" \
-            "select nonce_fingerprint from oath_private.oath_internal_request_nonces where false" \
-            "select expires_at from oath_private.oath_internal_request_nonces where false"
+            "select updated_at from auth_private.auth_accounts where false" \
+            "select banned_at from auth_private.auth_security_keys where false" \
+            "select revoked_at from auth_private.auth_recovery_credentials where false" \
+            "select processed_at from auth_private.auth_billing_events where false" \
+            "select nonce_fingerprint from auth_private.auth_internal_request_nonces where false" \
+            "select expires_at from auth_private.auth_internal_request_nonces where false"
           do
             if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "$statement"; then
               echo "forbidden runtime read unexpectedly succeeded: $statement" >&2
@@ -269,11 +269,11 @@ jobs:
       - name: Prove maintenance is constrained by PostgreSQL
         run: |
           psql "$DATABASE_URL" -v ON_ERROR_STOP=1 \
-            -c "select oath_private.oath_cleanup_expired_runtime_state()"
+            -c "select auth_private.auth_cleanup_expired_runtime_state()"
           for statement in \
-            "delete from oath_private.oath_sessions where false" \
-            "delete from oath_private.oath_rate_limits where false" \
-            "delete from oath_private.oath_internal_request_nonces where false"
+            "delete from auth_private.auth_sessions where false" \
+            "delete from auth_private.auth_rate_limits where false" \
+            "delete from auth_private.auth_internal_request_nonces where false"
           do
             if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "$statement"; then
               echo "direct runtime maintenance delete unexpectedly succeeded: $statement" >&2
@@ -282,7 +282,7 @@ jobs:
           done
           echo 'runtime can invoke constrained cleanup but cannot directly delete state'
       - if: always()
-        run: cat /tmp/oath-server.log
+        run: cat /tmp/auth-server.log
 
   secret-scan:
     runs-on: ubuntu-24.04

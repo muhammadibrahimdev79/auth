@@ -1,6 +1,6 @@
-# OATH
+# AUTH
 
-OATH is a paid authentication service with an intentionally narrow customer credential model:
+AUTH is a paid authentication service with an intentionally narrow customer credential model:
 
 - normal access requires **ID + Security Code + Security Key**;
 - recovery requires **ID + Recovery Key + a new Security Code** and rotates the Security Code, Security Key, and Recovery Key;
@@ -8,7 +8,7 @@ OATH is a paid authentication service with an intentionally narrow customer cred
 - email, password, social login, magic links, phone numbers, passkeys, and usernames are not account credentials.
 
 Stripe may collect payment and billing-contact details inside its hosted Checkout. Those details
-remain billing data and are never accepted or stored by the OATH security core as login identity.
+remain billing data and are never accepted or stored by the AUTH security core as login identity.
 
 The repository contains a Next.js application for Vercel, one Rust security-core source file for
 Fly.io, ordered Supabase PostgreSQL migrations, and Stripe subscription synchronization.
@@ -63,18 +63,18 @@ the root `.env.example` values into your local secret manager and `web/.env.exam
 1. Create a Supabase project and obtain its **session pooler** PostgreSQL connection string (port
    5432), which Supabase recommends for a persistent IPv4 backend such as a Fly Machine.
 2. Enable database SSL enforcement, download the project CA certificate from Database Settings,
-   and store the base64-encoded PEM as Fly secret `OAT_DATABASE_CA_CERT_BASE64`. Production builds
+   and store the base64-encoded PEM as Fly secret `AUTH_DATABASE_CA_CERT_BASE64`. Production builds
    force PostgreSQL `verify-full`; a connection string cannot weaken this setting.
 3. Apply every file in `supabase/migrations` in filename order using the administrative `postgres`
-   connection. The migrations create `oath_app` with no password and grant only the operations the
+   connection. The migrations create `auth_app` with no password and grant only the operations the
    security core requires.
 4. Set the runtime password out-of-band. In an interactive administrative `psql` session, run
-   `\password oath_app`; do not put the generated password in a migration or shell history.
-5. Build Fly's `DATABASE_URL` with the runtime username `oath_app.PROJECT_REF` for the shared
+   `\password auth_app`; do not put the generated password in a migration or shell history.
+5. Build Fly's `DATABASE_URL` with the runtime username `auth_app.PROJECT_REF` for the shared
    session pooler. Keep the administrative migration URL separate from the runtime secret.
 6. Give the runtime `DATABASE_URL` only to Fly.io. The core refuses owner, superuser, `BYPASSRLS`,
-   schema-creator, or unexpected role memberships at startup. OATH tables live in the private
-   `oath_private` schema, outside the Supabase Data API, with RLS retained as another boundary.
+   schema-creator, or unexpected role memberships at startup. AUTH tables live in the private
+   `auth_private` schema, outside the Supabase Data API, with RLS retained as another boundary.
    Schema v9 also pins the runtime role's secure search path, timeouts, synchronous commit, RLS,
    UTF-8, UTC, and transaction defaults; the live pooled connection must match them exactly.
    Schema v10 replaces table-wide updates with exact column grants and closes the database
@@ -90,13 +90,13 @@ the root `.env.example` values into your local secret manager and `web/.env.exam
 
 1. Change the globally unique `app` value in `fly.toml` if necessary.
 2. Generate independent high-entropy values for the master key and internal service boundary;
-   for example, `openssl rand -hex 32` for `OAT_MASTER_SECRET_HEX` and
-   `openssl rand -base64 48` for `OAT_INTERNAL_API_SECRET`. Startup rejects short or structurally
+   for example, `openssl rand -hex 32` for `AUTH_MASTER_SECRET_HEX` and
+   `openssl rand -base64 48` for `AUTH_INTERNAL_API_SECRET`. Startup rejects short or structurally
    low-diversity material. Never derive one from the other.
 3. Configure secrets and deploy:
 
 ```text
-fly secrets set DATABASE_URL="postgresql://oath_app.PROJECT_REF:...@HOST:5432/postgres" OAT_DATABASE_CA_CERT_BASE64="..." OAT_MASTER_SECRET_HEX="..." OAT_INTERNAL_API_SECRET="..." OAT_ALLOWED_ORIGIN="https://YOUR_VERCEL_DOMAIN"
+fly secrets set DATABASE_URL="postgresql://auth_app.PROJECT_REF:...@HOST:5432/postgres" AUTH_DATABASE_CA_CERT_BASE64="..." AUTH_MASTER_SECRET_HEX="..." AUTH_INTERNAL_API_SECRET="..." AUTH_ALLOWED_ORIGIN="https://YOUR_VERCEL_DOMAIN"
 fly deploy
 ```
 
@@ -104,8 +104,8 @@ Keep at least 1 GB RAM. Each production Argon2id operation uses 64 MiB, and the 
 admission limit permits two concurrent credential requests per machine.
 
 For zero-downtime rotation of the Vercel/Fly service secret, deploy Fly with the new
-`OAT_INTERNAL_API_SECRET` and the old value in `OAT_PREVIOUS_INTERNAL_API_SECRET`, update Vercel's
-`OATH_INTERNAL_API_SECRET`, then remove the previous Fly secret immediately. Never retain two
+`AUTH_INTERNAL_API_SECRET` and the old value in `AUTH_PREVIOUS_INTERNAL_API_SECRET`, update Vercel's
+`AUTH_INTERNAL_API_SECRET`, then remove the previous Fly secret immediately. Never retain two
 accepted values as a steady state.
 
 Configure a Fly log drain with independent retention. The core emits the committed audit-chain
@@ -119,8 +119,8 @@ database itself.
    Billing Portal operations used by the server; production rejects test-mode API keys.
 2. Point a Stripe webhook at `https://YOUR_VERCEL_DOMAIN/api/stripe/webhook` and subscribe to
    `customer.subscription.created`, `.updated`, and `.deleted`.
-3. Set all values from `web/.env.example` in the Vercel project. `OATH_INTERNAL_API_SECRET` must
-   match Fly.io; `OATH_CORE_URL` is the Fly HTTPS origin. Set `NEXT_PUBLIC_APP_URL` to the exact
+3. Set all values from `web/.env.example` in the Vercel project. `AUTH_INTERNAL_API_SECRET` must
+   match Fly.io; `AUTH_CORE_URL` is the Fly HTTPS origin. Set `NEXT_PUBLIC_APP_URL` to the exact
    public Vercel origin without a trailing slash.
 4. Import the repository into Vercel with **Root Directory** set to `web`, then deploy.
 

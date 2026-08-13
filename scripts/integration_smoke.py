@@ -14,7 +14,7 @@ import urllib.request
 
 BASE = "http://127.0.0.1:8080"
 SERVICE_SECRET = "integration-service-secret-2026-ABCD-efgh-0123456789"
-CLIENT_HEADERS = {"content-type": "application/json", "x-oath-client-ip": "203.0.113.42"}
+CLIENT_HEADERS = {"content-type": "application/json", "x-auth-client-ip": "203.0.113.42"}
 
 
 health_response = urllib.request.urlopen(
@@ -50,7 +50,7 @@ def signed_headers(
     body: bytes,
     *,
     authorization: str = "",
-    client_address: str = CLIENT_HEADERS["x-oath-client-ip"],
+    client_address: str = CLIENT_HEADERS["x-auth-client-ip"],
     timestamp_value: int | None = None,
     nonce_value: str | None = None,
 ) -> dict[str, str]:
@@ -62,19 +62,19 @@ def signed_headers(
     client_address_digest = hashlib.sha256(client_address.encode()).hexdigest()
     signing_key = hmac.new(
         SERVICE_SECRET.encode(),
-        b"OATH_INTERNAL_REQUEST_SIGNING_KEY/v1",
+        b"AUTH_INTERNAL_REQUEST_SIGNING_KEY/v1",
         hashlib.sha256,
     ).digest()
     canonical = (
-        f"OATH-INTERNAL/v2\n{timestamp}\n{nonce}\n{method}\n{path}\n{content_digest}"
+        f"AUTH-INTERNAL/v2\n{timestamp}\n{nonce}\n{method}\n{path}\n{content_digest}"
         f"\n{authorization_digest}\n{client_address_digest}"
     ).encode()
     signature = hmac.new(signing_key, canonical, hashlib.sha256).hexdigest()
     return {
-        "x-oath-timestamp": timestamp,
-        "x-oath-nonce": nonce,
-        "x-oath-content-sha256": content_digest,
-        "x-oath-signature": signature,
+        "x-auth-timestamp": timestamp,
+        "x-auth-nonce": nonce,
+        "x-auth-content-sha256": content_digest,
+        "x-auth-signature": signature,
     }
 
 
@@ -83,9 +83,9 @@ def request(
     method: str = "GET",
     body=None,
     token: str | None = None,
-    client_address: str = CLIENT_HEADERS["x-oath-client-ip"],
+    client_address: str = CLIENT_HEADERS["x-auth-client-ip"],
 ):
-    headers = {"content-type": "application/json", "x-oath-client-ip": client_address}
+    headers = {"content-type": "application/json", "x-auth-client-ip": client_address}
     if token:
         headers["authorization"] = f"Bearer {token}"
     encoded = None if body is None else json.dumps(body).encode()
@@ -112,7 +112,7 @@ def expect_status(
     method="GET",
     body=None,
     token=None,
-    client_address: str = CLIENT_HEADERS["x-oath-client-ip"],
+    client_address: str = CLIENT_HEADERS["x-auth-client-ip"],
 ):
     try:
         request(path, method, body, token, client_address)
@@ -142,7 +142,7 @@ for path, method, body, content_type in [
     ("/v1/accounts", "POST", b"", "application/json"),
 ]:
     headers = signed_headers(path, method, body)
-    headers["x-oath-client-ip"] = CLIENT_HEADERS["x-oath-client-ip"]
+    headers["x-auth-client-ip"] = CLIENT_HEADERS["x-auth-client-ip"]
     if content_type is not None:
         headers["content-type"] = content_type
     try:
@@ -236,7 +236,7 @@ altered_address_headers.update(
         authorization=altered_address_headers["authorization"],
     )
 )
-altered_address_headers["x-oath-client-ip"] = "203.0.113.43"
+altered_address_headers["x-auth-client-ip"] = "203.0.113.43"
 try:
     urllib.request.urlopen(
         urllib.request.Request(BASE + "/v1/account", headers=altered_address_headers),
@@ -274,7 +274,7 @@ else:
 
 legacy_headers = dict(CLIENT_HEADERS)
 legacy_headers["authorization"] = f"Bearer {old_session}"
-legacy_headers["x-oath-internal-secret"] = SERVICE_SECRET
+legacy_headers["x-auth-internal-secret"] = SERVICE_SECRET
 try:
     urllib.request.urlopen(
         urllib.request.Request(BASE + "/v1/account", headers=legacy_headers), timeout=30

@@ -8,13 +8,13 @@ export async function POST(request: Request) {
   if (!trustedBrowserRequest(request)) return NextResponse.json({ error: "Untrusted request origin." }, { status: 403 });
   const body = await readBoundedBody(request);
   if (body === null) return NextResponse.json({ error: "Request is too large." }, { status: 413 });
-  const response = await coreFetch("/v1/sessions", { method: "POST", headers: { "x-oath-client-ip": clientAddress(request) }, body });
+  const response = await coreFetch("/v1/sessions", { method: "POST", headers: { "x-auth-client-ip": clientAddress(request) }, body });
   if (!response.ok) return NextResponse.json({ error: await publicCoreError(response) }, { status: response.status });
   let result: unknown;
   try {
     result = await readBoundedJson(response, 4096);
   } catch {
-    return NextResponse.json({ error: "OATH could not complete the request. Please try again." }, { status: 502 });
+    return NextResponse.json({ error: "AUTH could not complete the request. Please try again." }, { status: 502 });
   }
   if (
     typeof result !== "object" || result === null ||
@@ -25,7 +25,7 @@ export async function POST(request: Request) {
     result.expires_at <= Math.floor(Date.now() / 1000) - 5 ||
     result.expires_at > Math.floor(Date.now() / 1000) + 16 * 60
   ) {
-    return NextResponse.json({ error: "OATH could not complete the request. Please try again." }, { status: 502 });
+    return NextResponse.json({ error: "AUTH could not complete the request. Please try again." }, { status: 502 });
   }
   (await cookies()).set(sessionCookieName(), result.session_token, sessionCookie);
   return NextResponse.json({ account: result.account, expires_at: result.expires_at });

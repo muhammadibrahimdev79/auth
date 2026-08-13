@@ -23,7 +23,7 @@ export async function POST(request: Request) {
   const stripe = stripeConfiguration.client;
   const portal = await stripe.billingPortal.sessions.create(
     { customer: billing.stripe_customer_id, return_url: `${APP_URL}/dashboard` },
-    { idempotencyKey: `oath-portal-${crypto.randomUUID()}` },
+    { idempotencyKey: `auth-portal-${crypto.randomUUID()}` },
   );
   if (!isHostedStripePortalUrl(portal.url)) return NextResponse.json({ error: "Billing could not be opened." }, { status: 502 });
   return NextResponse.json({ url: portal.url });

@@ -13,9 +13,9 @@ const description = "Private authentication using only an ID, Security Code, Sec
 
 export const metadata: Metadata = {
   metadataBase: origin,
-  title: { default: "OATH — Private authentication", template: "%s · OATH" },
+  title: { default: "AUTH — Private authentication", template: "%s · AUTH" },
   description,
-  openGraph: { type: "website", url: origin, siteName: "OATH", title: "Identity without the usual identity.", description, images: [{ url: "/og.png", width: 1200, height: 630, alt: "OATH — Identity without the usual identity." }] },
+  openGraph: { type: "website", url: origin, siteName: "AUTH", title: "Identity without the usual identity.", description, images: [{ url: "/og.png", width: 1200, height: 630, alt: "AUTH — Identity without the usual identity." }] },
   twitter: { card: "summary_large_image", title: "Identity without the usual identity.", description, images: ["/og.png"] },
 };
 

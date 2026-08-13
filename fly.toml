@@ -1,4 +1,4 @@
-app = "oath-security-core"
+app = "auth-security-core"
 primary_region = "nrt"
 kill_signal = "SIGTERM"
 kill_timeout = "30s"
@@ -7,9 +7,9 @@ kill_timeout = "30s"
   dockerfile = "Dockerfile"
 
 [env]
-  OAT_BIND_ADDRESS = "0.0.0.0:8080"
-  OAT_ARGON2_CONCURRENCY = "2"
-  OAT_KEY_VERSION = "1"
+  AUTH_BIND_ADDRESS = "0.0.0.0:8080"
+  AUTH_ARGON2_CONCURRENCY = "2"
+  AUTH_KEY_VERSION = "1"
   RUST_LOG = "auth=info,tower_http=info"
 
 [http_service]

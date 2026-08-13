@@ -10,23 +10,23 @@ export default function Home() {
   return (
     <main>
       <nav className="nav shell" aria-label="Primary navigation">
-        <Link className="brand" href="/" aria-label="OATH home"><span>O</span>OATH</Link>
+        <Link className="brand" href="/" aria-label="AUTH home"><span>A</span>AUTH</Link>
         <div className="navLinks">
           <a href="#security">Security</a>
           <a href="#how">How it works</a>
-          <Link className="button buttonSmall buttonGhost" href="/access">Access OATH</Link>
+          <Link className="button buttonSmall buttonGhost" href="/access">Access AUTH</Link>
         </div>
       </nav>
 
       <section className="hero shell">
         <div className="eyebrow"><span className="liveDot" /> Private authentication infrastructure</div>
         <h1>Identity without the<br /><em>usual identity.</em></h1>
-        <p className="heroCopy">No email. No password. No social profile. OATH gives every account a private, cryptographically protected access set.</p>
+        <p className="heroCopy">No email. No password. No social profile. AUTH gives every account a private, cryptographically protected access set.</p>
         <div className="heroActions">
-          <Link className="button buttonPrimary" href="/access?mode=register">Create your OATH</Link>
+          <Link className="button buttonPrimary" href="/access?mode=register">Create your AUTH</Link>
           <Link className="textLink" href="/access?mode=login">I already have credentials <span>→</span></Link>
         </div>
-        <div className="credentialMap" aria-label="OATH credential model">
+        <div className="credentialMap" aria-label="AUTH credential model">
           <div><small>01 / IDENTIFY</small><strong>ID</strong><p>99 characters</p></div>
           <div><small>02 / CONFIRM</small><strong>Security Code</strong><p>9 digits</p></div>
           <div><small>03 / PROVE</small><strong>Security Key</strong><p>999 characters</p></div>
@@ -46,7 +46,7 @@ export default function Home() {
       <section className="section shell" id="how">
         <div className="sectionHead">
           <div><p className="kicker">A deliberately narrow system</p><h2>Less identity surface.<br />More control.</h2></div>
-          <p>OATH does one thing: verifies possession of the exact credentials issued to an account. Billing attaches to an opaque account record and never becomes another way to sign in.</p>
+          <p>AUTH does one thing: verifies possession of the exact credentials issued to an account. Billing attaches to an opaque account record and never becomes another way to sign in.</p>
         </div>
         <div className="featureGrid">
           {features.map(([title, body], index) => (
@@ -58,11 +58,11 @@ export default function Home() {
       </section>
 
       <section className="cta shell">
-        <div><p className="kicker">Ready when you are</p><h2>Your credentials.<br />Your oath.</h2></div>
+        <div><p className="kicker">Ready when you are</p><h2>Your credentials.<br />Your access.</h2></div>
         <Link className="button buttonLight" href="/access?mode=register">Create an account</Link>
       </section>
 
-      <footer className="footer shell"><Link className="brand brandFooter" href="/"><span>O</span>OATH</Link><p>Private authentication infrastructure.</p><p>© 2026 OATH</p></footer>
+      <footer className="footer shell"><Link className="brand brandFooter" href="/"><span>A</span>AUTH</Link><p>Private authentication infrastructure.</p><p>© 2026 AUTH</p></footer>
     </main>
   );
 }

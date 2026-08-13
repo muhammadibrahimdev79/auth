@@ -1,10 +1,10 @@
 openapi: 3.1.0
 info:
-  title: OATH Security Core
+  title: AUTH Security Core
   version: 0.1.0
   description: Authentication API whose only customer credentials are ID, Security Code, Security Key, and Recovery Key.
 servers:
-  - url: https://oath-security-core.fly.dev
+  - url: https://auth-security-core.fly.dev
 security:
   - internalSignature: []
     internalTimestamp: []
@@ -255,7 +255,7 @@ components:
   parameters:
     ClientAddress:
       in: header
-      name: x-oath-client-ip
+      name: x-auth-client-ip
       required: true
       description: Canonical client IP supplied by the trusted web edge and cryptographically bound into the internal request signature; IPv6 sources share a /64 rate-limit bucket.
       schema:
@@ -266,22 +266,22 @@ components:
     internalSignature:
       type: apiKey
       in: header
-      name: x-oath-signature
+      name: x-auth-signature
       description: Lowercase HMAC-SHA256 over the versioned timestamp, nonce, method, canonical query-free origin-form path, content digest, authorization-header digest, and client-address-header digest canonical request.
     internalTimestamp:
       type: apiKey
       in: header
-      name: x-oath-timestamp
+      name: x-auth-timestamp
       description: Canonical Unix timestamp accepted only within a 30-second window.
     internalNonce:
       type: apiKey
       in: header
-      name: x-oath-nonce
+      name: x-auth-nonce
       description: Fresh 32-byte unpadded URL-safe Base64 nonce consumed exactly once across all core instances.
     internalContentDigest:
       type: apiKey
       in: header
-      name: x-oath-content-sha256
+      name: x-auth-content-sha256
       description: Lowercase SHA-256 digest of the exact HTTP request body bytes.
     bearerSession:
       type: http

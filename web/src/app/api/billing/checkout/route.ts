@@ -34,8 +34,8 @@ function matchesReservation(session: Stripe.Checkout.Session, reservation: Check
   const customer = typeof session.customer === "string" ? session.customer : session.customer?.id;
   return session.mode === "subscription" && session.status === "open" &&
     session.client_reference_id === reservation.account_id &&
-    session.metadata?.oath_account_id === reservation.account_id &&
-    session.metadata?.oath_checkout_generation === reservation.checkout_generation &&
+    session.metadata?.auth_account_id === reservation.account_id &&
+    session.metadata?.auth_checkout_generation === reservation.checkout_generation &&
     (!reservation.stripe_customer_id || customer === reservation.stripe_customer_id) &&
     isHostedStripeCheckoutUrl(session.url);
 }
@@ -59,7 +59,7 @@ export async function POST(request: Request) {
     if (!reservation.stripe_customer_id) return NextResponse.json({ error: "Billing could not be opened." }, { status: 502 });
     const portal = await stripe.billingPortal.sessions.create(
       { customer: reservation.stripe_customer_id, return_url: `${APP_URL}/dashboard` },
-      { idempotencyKey: `oath-portal-${crypto.randomUUID()}` },
+      { idempotencyKey: `auth-portal-${crypto.randomUUID()}` },
     );
     if (!isHostedStripePortalUrl(portal.url)) return NextResponse.json({ error: "Billing could not be opened." }, { status: 502 });
     return NextResponse.json({ url: portal.url });
@@ -77,13 +77,13 @@ export async function POST(request: Request) {
       line_items: [{ price, quantity: 1 }],
       ...(reservation.stripe_customer_id ? { customer: reservation.stripe_customer_id } : {}),
       client_reference_id: reservation.account_id,
-      metadata: { oath_account_id: reservation.account_id, oath_checkout_generation: reservation.checkout_generation },
-      subscription_data: { metadata: { oath_account_id: reservation.account_id, oath_checkout_generation: reservation.checkout_generation } },
+      metadata: { auth_account_id: reservation.account_id, auth_checkout_generation: reservation.checkout_generation },
+      subscription_data: { metadata: { auth_account_id: reservation.account_id, auth_checkout_generation: reservation.checkout_generation } },
       success_url: `${APP_URL}/dashboard?checkout=success`,
       cancel_url: `${APP_URL}/dashboard?checkout=canceled`,
       expires_at: Math.floor(Date.now() / 1000) + 31 * 60,
     },
-    { idempotencyKey: `oath-checkout-${reservation.account_id}-${reservation.checkout_generation}` },
+    { idempotencyKey: `auth-checkout-${reservation.account_id}-${reservation.checkout_generation}` },
   );
   if (checkout.livemode !== live || !matchesReservation(checkout, reservation)) {
     if (checkout.status === "open") await stripe.checkout.sessions.expire(checkout.id).catch(() => undefined);

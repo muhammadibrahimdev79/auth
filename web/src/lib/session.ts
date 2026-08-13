@@ -1,7 +1,7 @@
 import { cookies } from "next/headers";
 
 export function sessionCookieName() {
-  return process.env.NODE_ENV === "production" ? "__Host-oath_session" : "oath_session";
+  return process.env.NODE_ENV === "production" ? "__Host-auth_session" : "auth_session";
 }
 
 export function isSessionToken(value: unknown): value is string {

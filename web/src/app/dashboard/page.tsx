@@ -102,13 +102,13 @@ export default function DashboardPage() {
   const activeBilling = account.billing_status === "active" || account.billing_status === "trialing";
 
   return <main className="dashboard">
-    <nav className="dashNav"><div className="shell dashNavInner"><Link className="brand" href="/"><span>O</span>OATH</Link><button disabled={endingSession} onClick={logout}>{endingSession ? "Ending session..." : "End session"}</button></div></nav>
+    <nav className="dashNav"><div className="shell dashNavInner"><Link className="brand" href="/"><span>A</span>AUTH</Link><button disabled={endingSession} onClick={logout}>{endingSession ? "Ending session..." : "End session"}</button></div></nav>
     <div className="shell dashMain">
-      <header className="dashWelcome"><div><p className="kicker">Authenticated account</p><h1>Your OATH</h1></div><span className="statusPill">{account.billing_status}</span></header>
+      <header className="dashWelcome"><div><p className="kicker">Authenticated account</p><h1>Your AUTH</h1></div><span className="statusPill">{account.billing_status}</span></header>
       {sessionError && <p className="formError" role="alert">{sessionError}</p>}
       <div className="dashGrid">
-        <section className="dashCard"><h2>Account identity</h2><p>This internal identifier is used for billing and service records. It is not a login credential and cannot replace your OATH ID.</p><div className="accountId">{account.account_id}</div><p>Created {new Date(account.created_at).toLocaleDateString()}</p></section>
-        <section className="dashCard billingCard"><h2>OATH membership</h2><p>{activeBilling ? "Your membership is active. Access remains tied only to your OATH credentials." : "Activate the monthly membership through our secure Stripe checkout."}</p>{billingError && <p className="billingError" role="alert">{billingError}</p>}<button className="button buttonLight buttonFull" disabled={billing} onClick={billingAction}>{billing ? "Opening billing..." : activeBilling ? "Manage membership" : "Activate membership"}</button></section>
+        <section className="dashCard"><h2>Account identity</h2><p>This internal identifier is used for billing and service records. It is not a login credential and cannot replace your AUTH ID.</p><div className="accountId">{account.account_id}</div><p>Created {new Date(account.created_at).toLocaleDateString()}</p></section>
+        <section className="dashCard billingCard"><h2>AUTH membership</h2><p>{activeBilling ? "Your membership is active. Access remains tied only to your AUTH credentials." : "Activate the monthly membership through our secure Stripe checkout."}</p>{billingError && <p className="billingError" role="alert">{billingError}</p>}<button className="button buttonLight buttonFull" disabled={billing} onClick={billingAction}>{billing ? "Opening billing..." : activeBilling ? "Manage membership" : "Activate membership"}</button></section>
 
         <section className="dashCard dashCardWide">
           <div className="cardTitleRow"><div><h2>Security Keys</h2><p>Create separate keys for trusted devices. The Key used for this session is protected from self-revocation.</p></div><button className="button buttonGhost" disabled={working} onClick={createKey}>Create new key</button></div>

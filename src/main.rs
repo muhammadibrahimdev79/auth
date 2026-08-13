@@ -1,4 +1,4 @@
-// The complete OAT authentication implementation lives in this single Rust source file.
+// The complete AUTH authentication implementation lives in this single Rust source file.
 use argon2::{
     Algorithm, Argon2, Params, Version,
     password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString, rand_core::OsRng},
@@ -23,7 +23,7 @@ use std::cell::Cell;
 
 const SCHEMA_VERSION: i64 = 9;
 const DEFAULT_KEY_VERSION: i64 = 1;
-const OAT_ID_LENGTH: usize = 99;
+const AUTH_ID_LENGTH: usize = 99;
 const SECURITY_KEY_LENGTH: usize = 999;
 const RECOVERY_KEY_LENGTH: usize = 77;
 const CODE_LENGTH: usize = 9;
@@ -48,7 +48,7 @@ const DUMMY_SECURITY_KEY: &str = concat!(
     "000000000"
 );
 const DEVELOPMENT_MASTER_SECRET: &[u8] =
-    b"OAT DEBUG ONLY master secret 2026; never deploy this value";
+    b"AUTH DEBUG ONLY master secret 2026; never deploy this value";
 type HmacSha256 = Hmac<Sha256>;
 pub type AppResult<T> = Result<T, Box<dyn std::error::Error>>;
 type AuditEventForRechain = (i64, Option<i64>, String, i64, i64);
@@ -103,12 +103,12 @@ impl KeySet {
                 .map_err(|_| "HKDF expansion failed".to_string())?;
             Ok(output)
         }
-        let hkdf = Hkdf::<Sha256>::new(Some(b"OAT-HKDF-SHA256-v1"), master);
+        let hkdf = Hkdf::<Sha256>::new(Some(b"AUTH-HKDF-SHA256-v1"), master);
         Ok(Self {
             version,
             code_pepper: expand(&hkdf, b"SECURITY_CODE_PEPPER/v1")?,
-            id_pepper: expand(&hkdf, b"OAT_ID_PEPPER/v1")?,
-            id_fingerprint: expand(&hkdf, b"OAT_ID_FINGERPRINT_KEY/v1")?,
+            id_pepper: expand(&hkdf, b"AUTH_ID_PEPPER/v1")?,
+            id_fingerprint: expand(&hkdf, b"AUTH_ID_FINGERPRINT_KEY/v1")?,
             key_pepper: expand(&hkdf, b"SECURITY_KEY_PEPPER/v1")?,
             key_fingerprint: expand(&hkdf, b"SECURITY_KEY_FINGERPRINT_KEY/v1")?,
             recovery_pepper: expand(&hkdf, b"RECOVERY_KEY_PEPPER/v1")?,
@@ -144,31 +144,31 @@ pub struct EnvironmentSecretProvider;
 
 impl SecretProvider for EnvironmentSecretProvider {
     fn load_current(&self) -> AppResult<(i64, Zeroizing<Vec<u8>>)> {
-        let version = env::var("OAT_KEY_VERSION")
+        let version = env::var("AUTH_KEY_VERSION")
             .map(|value| value.parse::<i64>())
             .unwrap_or(Ok(DEFAULT_KEY_VERSION))
-            .map_err(|_| io::Error::other("OAT_KEY_VERSION must be a positive integer"))?;
+            .map_err(|_| io::Error::other("AUTH_KEY_VERSION must be a positive integer"))?;
         if version <= 0 {
-            return Err(io::Error::other("OAT_KEY_VERSION must be a positive integer").into());
+            return Err(io::Error::other("AUTH_KEY_VERSION must be a positive integer").into());
         }
-        let master = match env::var("OAT_MASTER_SECRET_HEX") {
-            Ok(encoded) => {
-                let encoded = Zeroizing::new(encoded);
-                Zeroizing::new(
-                    hex::decode(encoded.as_bytes())
-                        .map_err(|_| io::Error::other("OAT_MASTER_SECRET_HEX must be valid hex"))?,
-                )
-            }
-            Err(_) if cfg!(debug_assertions) => {
-                eprintln!("WARNING: DEVELOPMENT CRYPTOGRAPHIC KEY IN USE");
-                Zeroizing::new(DEVELOPMENT_MASTER_SECRET.to_vec())
-            }
-            Err(_) => {
-                return Err(
-                    io::Error::other("release builds require OAT_MASTER_SECRET_HEX").into(),
-                );
-            }
-        };
+        let master =
+            match env::var("AUTH_MASTER_SECRET_HEX") {
+                Ok(encoded) => {
+                    let encoded = Zeroizing::new(encoded);
+                    Zeroizing::new(hex::decode(encoded.as_bytes()).map_err(|_| {
+                        io::Error::other("AUTH_MASTER_SECRET_HEX must be valid hex")
+                    })?)
+                }
+                Err(_) if cfg!(debug_assertions) => {
+                    eprintln!("WARNING: DEVELOPMENT CRYPTOGRAPHIC KEY IN USE");
+                    Zeroizing::new(DEVELOPMENT_MASTER_SECRET.to_vec())
+                }
+                Err(_) => {
+                    return Err(
+                        io::Error::other("release builds require AUTH_MASTER_SECRET_HEX").into(),
+                    );
+                }
+            };
         validate_master_secret(&master)?;
         if !cfg!(debug_assertions) && master.as_slice() == DEVELOPMENT_MASTER_SECRET {
             return Err(io::Error::other(
@@ -180,14 +180,14 @@ impl SecretProvider for EnvironmentSecretProvider {
     }
 
     fn load_previous(&self) -> AppResult<Vec<(i64, Zeroizing<Vec<u8>>)>> {
-        let Ok(value) = env::var("OAT_PREVIOUS_MASTER_SECRETS") else {
+        let Ok(value) = env::var("AUTH_PREVIOUS_MASTER_SECRETS") else {
             return Ok(Vec::new());
         };
         let value = Zeroizing::new(value);
         let mut previous = Vec::new();
         for entry in value.split(',').filter(|entry| !entry.is_empty()) {
             let (version, encoded) = entry.split_once(':').ok_or_else(|| {
-                io::Error::other("OAT_PREVIOUS_MASTER_SECRETS must use version:hex entries")
+                io::Error::other("AUTH_PREVIOUS_MASTER_SECRETS must use version:hex entries")
             })?;
             let version = version.parse::<i64>().map_err(|_| {
                 io::Error::other("previous master-secret version must be a positive integer")
@@ -212,7 +212,7 @@ impl SecretProvider for EnvironmentSecretProvider {
 fn validate_master_secret(master: &[u8]) -> AppResult<()> {
     if !(32..=64).contains(&master.len()) {
         return Err(
-            io::Error::other("OAT master secret must contain between 32 and 64 bytes").into(),
+            io::Error::other("AUTH master secret must contain between 32 and 64 bytes").into(),
         );
     }
     let mut observed = [false; 256];
@@ -221,7 +221,7 @@ fn validate_master_secret(master: &[u8]) -> AppResult<()> {
     }
     if observed.into_iter().filter(|present| *present).count() < 16 {
         return Err(io::Error::other(
-            "OAT master secret is structurally weak; use CSPRNG-generated bytes",
+            "AUTH master secret is structurally weak; use CSPRNG-generated bytes",
         )
         .into());
     }
@@ -832,8 +832,8 @@ fn generate_credential(length: usize) -> Zeroizing<String> {
             .collect(),
     )
 }
-fn generate_oat_id() -> Zeroizing<String> {
-    generate_credential(OAT_ID_LENGTH)
+fn generate_auth_id() -> Zeroizing<String> {
+    generate_credential(AUTH_ID_LENGTH)
 }
 fn generate_security_key() -> Zeroizing<String> {
     generate_credential(SECURITY_KEY_LENGTH)
@@ -879,7 +879,7 @@ fn authenticate(
     credentials: &Credentials,
     timestamp: i64,
 ) -> AppResult<Option<Authenticated>> {
-    let id_input = if credentials.id.len() <= OAT_ID_LENGTH {
+    let id_input = if credentials.id.len() <= AUTH_ID_LENGTH {
         credentials.id.as_str()
     } else {
         DUMMY_ID
@@ -937,7 +937,7 @@ fn authenticate(
     let key_keys = keys.for_version(key_v).unwrap_or(keys);
     let id_ok = verify_secret(id_input, &id_keys.id_pepper, id_hash)
         && keys.for_version(id_v).is_some()
-        && validate_generated_credential(&credentials.id, OAT_ID_LENGTH);
+        && validate_generated_credential(&credentials.id, AUTH_ID_LENGTH);
     let code_ok = validate_code(&credentials.code)
         && verify_secret(code_input, &code_keys.code_pepper, code_hash)
         && keys.for_version(code_v).is_some();
@@ -1082,7 +1082,7 @@ fn register_account(
 ) -> AppResult<RegistrationOutput> {
     let code_hash = hash_secret(code, &keys.code_pepper).map_err(io::Error::other)?;
     loop {
-        let id = generate_oat_id();
+        let id = generate_auth_id();
         let security_key = generate_security_key();
         let recovery_key = generate_recovery_key();
         let id_hash = hash_secret(&id, &keys.id_pepper).map_err(io::Error::other)?;
@@ -1131,7 +1131,7 @@ fn register(db: &mut Connection, keys: &KeySet) -> AppResult<()> {
     }
     let output = register_account(db, keys, &code)?;
     println!(
-        "Registration Successful\n\nID:\n{}\n\nSecurity Key:\n{}\n\nRecovery Key:\n{}\n\nStore the Recovery Key offline.\nIt cannot be used for normal login.\nIt is required for office-assisted account recovery.\nOAT does not store its plaintext form.",
+        "Registration Successful\n\nID:\n{}\n\nSecurity Key:\n{}\n\nRecovery Key:\n{}\n\nStore the Recovery Key offline.\nIt cannot be used for normal login.\nIt is required for account recovery.\nAUTH does not store its plaintext form.",
         output.id.as_str(),
         output.security_key.as_str(),
         output.recovery_key.as_str()
@@ -1145,7 +1145,7 @@ fn login(db: &mut Connection, keys: &KeySet, dummy_hashes: &DummyHashes) -> AppR
         return Ok(());
     };
     println!(
-        "OAT ACCOUNT\n\nAccount Created: {}\n\nSecurity Keys:",
+        "AUTH ACCOUNT\n\nAccount Created: {}\n\nSecurity Keys:",
         user.created_at
     );
     let mut s=db.prepare("SELECT key_internal_id,status,created_at,banned_at FROM security_keys WHERE user_internal_id=?1 ORDER BY key_internal_id")?;
@@ -1190,7 +1190,7 @@ fn create_key(db: &mut Connection, keys: &KeySet, dummy_hashes: &DummyHashes) ->
             );
             return Ok(());
         }
-        match tx.execute("INSERT INTO security_keys(user_internal_id,security_key_hash,security_key_fingerprint,security_key_key_version)VALUES(?1,?2,?3,?4)",params![user.user_internal_id,hash,fp,keys.version]){Ok(_)=>{append_audit(&tx,keys,Some(user.user_internal_id),"security_key_created",now())?;tx.commit()?;println!("New Security Key:\n{}\n\nSave it securely. OAT will not display it again.", security_key.as_str());return Ok(())},Err(e)if constraint(&e)=>{drop(tx);continue},Err(e)=>return Err(e.into())}
+        match tx.execute("INSERT INTO security_keys(user_internal_id,security_key_hash,security_key_fingerprint,security_key_key_version)VALUES(?1,?2,?3,?4)",params![user.user_internal_id,hash,fp,keys.version]){Ok(_)=>{append_audit(&tx,keys,Some(user.user_internal_id),"security_key_created",now())?;tx.commit()?;println!("New Security Key:\n{}\n\nSave it securely. AUTH will not display it again.", security_key.as_str());return Ok(())},Err(e)if constraint(&e)=>{drop(tx);continue},Err(e)=>return Err(e.into())}
     }
 }
 
@@ -1388,16 +1388,16 @@ pub struct RecoveryOutput {
 }
 
 pub struct RecoveryRequest<'a> {
-    oat_id: &'a str,
+    auth_id: &'a str,
     recovery_key: &'a str,
     new_code: &'a str,
     timestamp: i64,
 }
 
 impl<'a> RecoveryRequest<'a> {
-    pub fn new(oat_id: &'a str, recovery_key: &'a str, new_code: &'a str, timestamp: i64) -> Self {
+    pub fn new(auth_id: &'a str, recovery_key: &'a str, new_code: &'a str, timestamp: i64) -> Self {
         Self {
-            oat_id,
+            auth_id,
             recovery_key,
             new_code,
             timestamp,
@@ -1412,14 +1412,14 @@ pub fn recover_account(
     request: &RecoveryRequest<'_>,
 ) -> AppResult<Option<RecoveryOutput>> {
     let RecoveryRequest {
-        oat_id,
+        auth_id,
         recovery_key,
         new_code,
         timestamp,
     } = request;
     let timestamp = *timestamp;
-    let id_input = if oat_id.len() <= OAT_ID_LENGTH {
-        *oat_id
+    let id_input = if auth_id.len() <= AUTH_ID_LENGTH {
+        *auth_id
     } else {
         DUMMY_ID
     };
@@ -1462,7 +1462,7 @@ pub fn recover_account(
     let recovery_keys = keys.for_version(recovery_version).unwrap_or(keys);
     let id_ok = verify_secret(id_input, &id_keys.id_pepper, id_hash)
         && keys.for_version(id_version).is_some()
-        && validate_generated_credential(oat_id, OAT_ID_LENGTH);
+        && validate_generated_credential(auth_id, AUTH_ID_LENGTH);
     let recovery_ok = verify_secret(
         recovery_input,
         &recovery_keys.recovery_pepper,
@@ -1620,7 +1620,7 @@ pub fn run_argon2_benchmark() -> AppResult<()> {
     let params =
         Params::new(64 * 1024, 3, 1, None).map_err(|error| io::Error::other(error.to_string()))?;
     let argon2 = Argon2::new(Algorithm::Argon2id, Version::V0x13, params);
-    let secret = b"OAT synthetic benchmark input; not a credential";
+    let secret = b"AUTH synthetic benchmark input; not a credential";
     let salt = SaltString::generate(&mut OsRng);
     let encoded = argon2
         .hash_password(secret, &salt)
@@ -1702,13 +1702,13 @@ mod api {
     const SECURITY_KEY_MUTATIONS_PER_MINUTE: i32 = 20;
     const SECURITY_CODE_MUTATIONS_PER_MINUTE: i32 = 3;
     const RATE_LIMIT_UPSERT_SQL: &str =
-        "insert into oath_private.oath_rate_limits(scope,client_fingerprint)
+        "insert into auth_private.auth_rate_limits(scope,client_fingerprint)
          values ($1,$2)
          on conflict (scope,client_fingerprint) do update set
-           attempts=case when oath_rate_limits.window_started_at <= now()-interval '1 minute'
-                         then 1 else least(oath_rate_limits.attempts,$3-1)+1 end,
-           window_started_at=case when oath_rate_limits.window_started_at <= now()-interval '1 minute'
-                                  then now() else oath_rate_limits.window_started_at end
+           attempts=case when auth_rate_limits.window_started_at <= now()-interval '1 minute'
+                         then 1 else least(auth_rate_limits.attempts,$3-1)+1 end,
+           window_started_at=case when auth_rate_limits.window_started_at <= now()-interval '1 minute'
+                                  then now() else auth_rate_limits.window_started_at end
          returning attempts";
 
     #[derive(Clone, Copy)]
@@ -1840,7 +1840,7 @@ mod api {
     fn internal_service_signing_key(secret: &str) -> [u8; 32] {
         let mut derivation = HmacSha256::new_from_slice(secret.as_bytes())
             .expect("HMAC accepts arbitrary key sizes");
-        derivation.update(b"OATH_INTERNAL_REQUEST_SIGNING_KEY/v1");
+        derivation.update(b"AUTH_INTERNAL_REQUEST_SIGNING_KEY/v1");
         derivation.finalize().into_bytes().into()
     }
 
@@ -1938,17 +1938,17 @@ mod api {
     }
 
     fn remove_untrusted_service_headers(headers: &mut HeaderMap) {
-        for name in ["x-oath-internal-authenticated", "x-request-id"] {
+        for name in ["x-auth-internal-authenticated", "x-request-id"] {
             headers.remove(name);
         }
     }
 
     fn scrub_verified_service_headers(headers: &mut HeaderMap) {
         for name in [
-            "x-oath-timestamp",
-            "x-oath-nonce",
-            "x-oath-content-sha256",
-            "x-oath-signature",
+            "x-auth-timestamp",
+            "x-auth-nonce",
+            "x-auth-content-sha256",
+            "x-auth-signature",
         ] {
             headers.remove(name);
         }
@@ -1994,7 +1994,7 @@ mod api {
             .expect("the current key is always accepted");
         let mut authenticator = HmacSha256::new_from_slice(&lock_keys.id_fingerprint)
             .expect("HMAC accepts 32-byte keys");
-        authenticator.update(b"OATH_ACCOUNT_ATTEMPT_LOCK/v1\0");
+        authenticator.update(b"AUTH_ACCOUNT_ATTEMPT_LOCK/v1\0");
         authenticator.update(id.as_bytes());
         let digest = authenticator.finalize().into_bytes();
         i64::from_be_bytes(
@@ -2213,36 +2213,36 @@ mod api {
         let options = PgConnectOptions::from_str(&database_url)
             .map_err(|_| ApiError::internal("DATABASE_URL is invalid"))?;
         if cfg!(debug_assertions)
-            && env::var("OAT_ALLOW_INSECURE_DATABASE").as_deref() == Ok("true")
+            && env::var("AUTH_ALLOW_INSECURE_DATABASE").as_deref() == Ok("true")
         {
             return Ok(options.ssl_mode(PgSslMode::Disable));
         }
-        let encoded_certificate = env::var("OAT_DATABASE_CA_CERT_BASE64").map_err(|_| {
-            ApiError::internal("OAT_DATABASE_CA_CERT_BASE64 is required for verified database TLS")
+        let encoded_certificate = env::var("AUTH_DATABASE_CA_CERT_BASE64").map_err(|_| {
+            ApiError::internal("AUTH_DATABASE_CA_CERT_BASE64 is required for verified database TLS")
         })?;
         let certificate = STANDARD
             .decode(encoded_certificate)
-            .map_err(|_| ApiError::internal("OAT_DATABASE_CA_CERT_BASE64 is not valid base64"))?;
+            .map_err(|_| ApiError::internal("AUTH_DATABASE_CA_CERT_BASE64 is not valid base64"))?;
         let valid_pem = std::str::from_utf8(&certificate).is_ok_and(|pem| {
             pem.starts_with("-----BEGIN CERTIFICATE-----")
                 && pem.trim_end().ends_with("-----END CERTIFICATE-----")
         });
         if certificate.len() > 64 * 1024 || !valid_pem {
             return Err(ApiError::internal(
-                "OAT_DATABASE_CA_CERT_BASE64 must decode to a bounded PEM certificate",
+                "AUTH_DATABASE_CA_CERT_BASE64 must decode to a bounded PEM certificate",
             ));
         }
         Ok(options
-            .application_name("oath-security-core")
+            .application_name("auth-security-core")
             .ssl_mode(PgSslMode::VerifyFull)
             .ssl_root_cert_from_pem(certificate))
     }
 
     async fn verify_runtime_database_role(pool: &PgPool) -> Result<(), ApiError> {
         let allow_insecure_local_database = cfg!(debug_assertions)
-            && env::var("OAT_ALLOW_INSECURE_DATABASE").as_deref() == Ok("true");
+            && env::var("AUTH_ALLOW_INSECURE_DATABASE").as_deref() == Ok("true");
         if cfg!(debug_assertions)
-            && env::var("OAT_ALLOW_PRIVILEGED_DATABASE_ROLE").as_deref() == Ok("true")
+            && env::var("AUTH_ALLOW_PRIVILEGED_DATABASE_ROLE").as_deref() == Ok("true")
         {
             tracing::warn!("debug-only privileged database role override is enabled");
             return Ok(());
@@ -2251,18 +2251,18 @@ mod api {
             "select current_user as role_name,
                     r.rolsuper,r.rolcreatedb,r.rolcreaterole,r.rolreplication,r.rolbypassrls,
                     r.rolcanlogin,r.rolconnlimit,
-                    pg_has_role(current_user,'oath_runtime','member') as runtime_member,
+                    pg_has_role(current_user,'auth_runtime','member') as runtime_member,
                     has_database_privilege(current_user,current_database(),'CREATE') as can_create_database_objects,
                     has_schema_privilege(current_user,'public','CREATE') as can_create_public_objects,
-                    has_schema_privilege(current_user,'oath_private','CREATE') as can_create_private_objects,
-                    (has_table_privilege(current_user,'oath_private.oath_audit_events','UPDATE')
-                     or has_table_privilege(current_user,'oath_private.oath_audit_events','DELETE')
-                     or has_table_privilege(current_user,'oath_private.oath_audit_events','TRUNCATE'))
+                    has_schema_privilege(current_user,'auth_private','CREATE') as can_create_private_objects,
+                    (has_table_privilege(current_user,'auth_private.auth_audit_events','UPDATE')
+                     or has_table_privilege(current_user,'auth_private.auth_audit_events','DELETE')
+                     or has_table_privilege(current_user,'auth_private.auth_audit_events','TRUNCATE'))
                       as can_mutate_existing_audit,
-                    (has_table_privilege(current_user,'oath_private.oath_sessions','DELETE')
-                     or has_table_privilege(current_user,'oath_private.oath_rate_limits','DELETE')
+                    (has_table_privilege(current_user,'auth_private.auth_sessions','DELETE')
+                     or has_table_privilege(current_user,'auth_private.auth_rate_limits','DELETE')
                      or has_table_privilege(
-                          current_user,'oath_private.oath_internal_request_nonces','DELETE'))
+                          current_user,'auth_private.auth_internal_request_nonces','DELETE'))
                       as can_directly_delete_maintenance_state,
                     exists (
                       select 1
@@ -2270,11 +2270,11 @@ mod api {
                       join pg_catalog.pg_namespace namespace
                         on namespace.oid=procedure.pronamespace
                       join pg_catalog.pg_roles owner on owner.oid=procedure.proowner
-                      where namespace.nspname='oath_private'
-                        and procedure.proname='oath_cleanup_expired_runtime_state'
+                      where namespace.nspname='auth_private'
+                        and procedure.proname='auth_cleanup_expired_runtime_state'
                         and procedure.pronargs=0
                         and procedure.prosecdef
-                        and owner.rolname not in (current_user,'oath_runtime')
+                        and owner.rolname not in (current_user,'auth_runtime')
                         and coalesce(procedure.proconfig,array[]::text[])
                               @> array['search_path=pg_catalog']
                         and pg_catalog.has_function_privilege(
@@ -2282,10 +2282,10 @@ mod api {
                     ) as cleanup_function_hardened,
                     exists (
                       select 1 from information_schema.columns column_definition
-                      where column_definition.table_schema='oath_private'
+                      where column_definition.table_schema='auth_private'
                         and column_definition.table_name in (
-                          'oath_accounts','oath_security_keys','oath_recovery_credentials',
-                          'oath_sessions','oath_rate_limits'
+                          'auth_accounts','auth_security_keys','auth_recovery_credentials',
+                          'auth_sessions','auth_rate_limits'
                         )
                         and has_column_privilege(
                               current_user,
@@ -2293,7 +2293,7 @@ mod api {
                               column_definition.column_name,
                               'UPDATE'
                             ) is distinct from case column_definition.table_name
-                              when 'oath_accounts' then column_definition.column_name=any(array[
+                              when 'auth_accounts' then column_definition.column_name=any(array[
                                 'id_hash','id_fingerprint','id_key_version',
                                 'security_code_hash','security_code_key_version',
                                 'failed_auth_attempts','throttle_until',
@@ -2302,14 +2302,14 @@ mod api {
                                 'stripe_event_created_at','stripe_event_id','checkout_generation',
                                 'checkout_lease_expires_at','stripe_checkout_session_id'
                               ])
-                              when 'oath_security_keys' then column_definition.column_name=any(array[
+                              when 'auth_security_keys' then column_definition.column_name=any(array[
                                 'security_key_hash','security_key_fingerprint',
                                 'security_key_key_version','status','banned_at'
                               ])
-                              when 'oath_recovery_credentials' then
+                              when 'auth_recovery_credentials' then
                                 column_definition.column_name=any(array['status','revoked_at'])
-                              when 'oath_sessions' then column_definition.column_name='revoked_at'
-                              when 'oath_rate_limits' then
+                              when 'auth_sessions' then column_definition.column_name='revoked_at'
+                              when 'auth_rate_limits' then
                                 column_definition.column_name=any(array['window_started_at','attempts'])
                               else false
                             end
@@ -2321,11 +2321,11 @@ mod api {
                         on relation.oid=column_definition.attrelid
                       join pg_catalog.pg_namespace namespace
                         on namespace.oid=relation.relnamespace
-                      where namespace.nspname='oath_private'
+                      where namespace.nspname='auth_private'
                         and relation.relname in (
-                          'oath_accounts','oath_security_keys','oath_recovery_credentials',
-                          'oath_sessions','oath_audit_events','oath_billing_events',
-                          'oath_rate_limits','oath_internal_request_nonces'
+                          'auth_accounts','auth_security_keys','auth_recovery_credentials',
+                          'auth_sessions','auth_audit_events','auth_billing_events',
+                          'auth_rate_limits','auth_internal_request_nonces'
                         )
                         and column_definition.attnum > 0
                         and not column_definition.attisdropped
@@ -2335,33 +2335,33 @@ mod api {
                               column_definition.attnum,
                               'INSERT'
                             ) is distinct from case relation.relname
-                              when 'oath_accounts' then column_definition.attname=any(array[
+                              when 'auth_accounts' then column_definition.attname=any(array[
                                 'account_id','id_hash','id_fingerprint','id_key_version',
                                 'security_code_hash','security_code_key_version'
                               ])
-                              when 'oath_security_keys' then column_definition.attname=any(array[
+                              when 'auth_security_keys' then column_definition.attname=any(array[
                                 'key_id','account_id','security_key_hash',
                                 'security_key_fingerprint','security_key_key_version'
                               ])
-                              when 'oath_recovery_credentials' then
+                              when 'auth_recovery_credentials' then
                                 column_definition.attname=any(array[
                                   'account_id','recovery_key_hash','recovery_key_fingerprint',
                                   'recovery_key_key_version'
                                 ])
-                              when 'oath_sessions' then column_definition.attname=any(array[
+                              when 'auth_sessions' then column_definition.attname=any(array[
                                 'account_id','authenticating_key_id','token_fingerprint','expires_at'
                               ])
-                              when 'oath_audit_events' then column_definition.attname=any(array[
+                              when 'auth_audit_events' then column_definition.attname=any(array[
                                 'event_id','account_id','event_type','occurred_at',
                                 'previous_event_mac','event_mac','audit_key_version','metadata'
                               ])
-                              when 'oath_billing_events' then column_definition.attname=any(array[
+                              when 'auth_billing_events' then column_definition.attname=any(array[
                                 'stripe_event_id','account_id','stripe_created_at',
                                 'stripe_subscription_id','checkout_generation'
                               ])
-                              when 'oath_rate_limits' then
+                              when 'auth_rate_limits' then
                                 column_definition.attname=any(array['scope','client_fingerprint'])
-                              when 'oath_internal_request_nonces' then
+                              when 'auth_internal_request_nonces' then
                                 column_definition.attname=any(array['nonce_fingerprint','expires_at'])
                               else false
                             end
@@ -2373,11 +2373,11 @@ mod api {
                         on relation.oid=column_definition.attrelid
                       join pg_catalog.pg_namespace namespace
                         on namespace.oid=relation.relnamespace
-                      where namespace.nspname='oath_private'
+                      where namespace.nspname='auth_private'
                         and relation.relname in (
-                          'oath_schema_metadata','oath_accounts','oath_security_keys',
-                          'oath_recovery_credentials','oath_sessions','oath_audit_events',
-                          'oath_billing_events','oath_rate_limits','oath_internal_request_nonces'
+                          'auth_schema_metadata','auth_accounts','auth_security_keys',
+                          'auth_recovery_credentials','auth_sessions','auth_audit_events',
+                          'auth_billing_events','auth_rate_limits','auth_internal_request_nonces'
                         )
                         and column_definition.attnum > 0
                         and not column_definition.attisdropped
@@ -2387,9 +2387,9 @@ mod api {
                               column_definition.attnum,
                               'SELECT'
                             ) is distinct from case relation.relname
-                              when 'oath_schema_metadata' then
+                              when 'auth_schema_metadata' then
                                 column_definition.attname=any(array['singleton','version'])
-                              when 'oath_accounts' then column_definition.attname=any(array[
+                              when 'auth_accounts' then column_definition.attname=any(array[
                                 'account_id','id_hash','id_fingerprint','id_key_version',
                                 'security_code_hash','security_code_key_version',
                                 'failed_auth_attempts','throttle_until',
@@ -2398,67 +2398,67 @@ mod api {
                                 'created_at','checkout_generation','checkout_lease_expires_at',
                                 'stripe_checkout_session_id'
                               ])
-                              when 'oath_security_keys' then column_definition.attname=any(array[
+                              when 'auth_security_keys' then column_definition.attname=any(array[
                                 'key_id','account_id','security_key_hash',
                                 'security_key_fingerprint','security_key_key_version',
                                 'status','created_at'
                               ])
-                              when 'oath_recovery_credentials' then
+                              when 'auth_recovery_credentials' then
                                 column_definition.attname=any(array[
                                   'recovery_id','account_id','recovery_key_hash',
                                   'recovery_key_fingerprint','recovery_key_key_version','status'
                                 ])
-                              when 'oath_sessions' then column_definition.attname=any(array[
+                              when 'auth_sessions' then column_definition.attname=any(array[
                                 'session_id','account_id','authenticating_key_id',
                                 'token_fingerprint','expires_at','created_at','revoked_at'
                               ])
-                              when 'oath_audit_events' then column_definition.attname=any(array[
+                              when 'auth_audit_events' then column_definition.attname=any(array[
                                 'event_id','account_id','event_type','occurred_at',
                                 'previous_event_mac','event_mac','audit_key_version','metadata'
                               ])
-                              when 'oath_billing_events' then
+                              when 'auth_billing_events' then
                                 column_definition.attname='stripe_event_id'
-                              when 'oath_rate_limits' then column_definition.attname=any(array[
+                              when 'auth_rate_limits' then column_definition.attname=any(array[
                                 'scope','client_fingerprint','window_started_at','attempts'
                               ])
-                              when 'oath_internal_request_nonces' then false
+                              when 'auth_internal_request_nonces' then false
                               else false
                             end
                     ) as select_column_policy_mismatch,
                     (
                       (select count(*) from pg_catalog.pg_policies policy
-                       where policy.schemaname='oath_private'
+                       where policy.schemaname='auth_private'
                          and policy.tablename in (
-                           'oath_schema_metadata','oath_accounts','oath_security_keys',
-                           'oath_recovery_credentials','oath_sessions','oath_audit_events',
-                           'oath_billing_events','oath_rate_limits',
-                           'oath_internal_request_nonces'
+                           'auth_schema_metadata','auth_accounts','auth_security_keys',
+                           'auth_recovery_credentials','auth_sessions','auth_audit_events',
+                           'auth_billing_events','auth_rate_limits',
+                           'auth_internal_request_nonces'
                          )) <> 21
                       or exists (
                         select 1
                         from (values
-                          ('oath_schema_metadata','SELECT'),
-                          ('oath_accounts','SELECT'),('oath_accounts','INSERT'),
-                            ('oath_accounts','UPDATE'),
-                          ('oath_security_keys','SELECT'),('oath_security_keys','INSERT'),
-                            ('oath_security_keys','UPDATE'),
-                          ('oath_recovery_credentials','SELECT'),
-                            ('oath_recovery_credentials','INSERT'),
-                            ('oath_recovery_credentials','UPDATE'),
-                          ('oath_sessions','SELECT'),('oath_sessions','INSERT'),
-                            ('oath_sessions','UPDATE'),
-                          ('oath_audit_events','SELECT'),('oath_audit_events','INSERT'),
-                          ('oath_billing_events','SELECT'),('oath_billing_events','INSERT'),
-                          ('oath_rate_limits','SELECT'),('oath_rate_limits','INSERT'),
-                            ('oath_rate_limits','UPDATE'),
-                          ('oath_internal_request_nonces','INSERT')
+                          ('auth_schema_metadata','SELECT'),
+                          ('auth_accounts','SELECT'),('auth_accounts','INSERT'),
+                            ('auth_accounts','UPDATE'),
+                          ('auth_security_keys','SELECT'),('auth_security_keys','INSERT'),
+                            ('auth_security_keys','UPDATE'),
+                          ('auth_recovery_credentials','SELECT'),
+                            ('auth_recovery_credentials','INSERT'),
+                            ('auth_recovery_credentials','UPDATE'),
+                          ('auth_sessions','SELECT'),('auth_sessions','INSERT'),
+                            ('auth_sessions','UPDATE'),
+                          ('auth_audit_events','SELECT'),('auth_audit_events','INSERT'),
+                          ('auth_billing_events','SELECT'),('auth_billing_events','INSERT'),
+                          ('auth_rate_limits','SELECT'),('auth_rate_limits','INSERT'),
+                            ('auth_rate_limits','UPDATE'),
+                          ('auth_internal_request_nonces','INSERT')
                         ) expected(table_name,command_name)
                         where not exists (
                           select 1 from pg_catalog.pg_policies policy
-                          where policy.schemaname='oath_private'
+                          where policy.schemaname='auth_private'
                             and policy.tablename=expected.table_name
                             and policy.cmd=expected.command_name
-                            and policy.roles=array['oath_runtime']::name[]
+                            and policy.roles=array['auth_runtime']::name[]
                             and policy.qual is not distinct from
                               case when expected.command_name in ('SELECT','UPDATE')
                                    then 'true' else null end
@@ -2470,7 +2470,7 @@ mod api {
                     ) as rls_policy_mismatch,
                     (select count(*) from pg_roles candidate
                      where pg_has_role(current_user,candidate.oid,'member')
-                       and candidate.rolname not in (current_user,'oath_runtime')) as extra_role_count,
+                       and candidate.rolname not in (current_user,'auth_runtime')) as extra_role_count,
                     current_setting('search_path') as effective_search_path,
                     current_setting('statement_timeout') as effective_statement_timeout,
                     current_setting('lock_timeout') as effective_lock_timeout,
@@ -2490,7 +2490,7 @@ mod api {
         .map_err(|_| ApiError::internal("database runtime role verification failed"))?;
         let role_name: String = row.get("role_name");
         let connection_limit = row.get::<i32, _>("rolconnlimit");
-        let unsafe_role = role_name != "oath_app"
+        let unsafe_role = role_name != "auth_app"
             || row.get::<bool, _>("rolsuper")
             || row.get::<bool, _>("rolcreatedb")
             || row.get::<bool, _>("rolcreaterole")
@@ -2520,12 +2520,12 @@ mod api {
             || row.get::<String, _>("effective_client_encoding") != "UTF8"
             || row.get::<String, _>("effective_timezone") != "UTC"
             || row.get::<String, _>("effective_datestyle") != "ISO, YMD"
-            || row.get::<String, _>("effective_application_name") != "oath-security-core"
+            || row.get::<String, _>("effective_application_name") != "auth-security-core"
             || (!row.get::<bool, _>("tls_active") && !allow_insecure_local_database);
         if unsafe_role {
             tracing::error!(%role_name, "database connection does not satisfy the least-privilege runtime policy");
             return Err(ApiError::internal(
-                "database connection must use the TLS-protected least-privilege OATH runtime role",
+                "database connection must use the TLS-protected least-privilege AUTH runtime role",
             ));
         }
         tracing::info!(%role_name, "database least-privilege policy verified");
@@ -2568,14 +2568,14 @@ mod api {
             .execute(&mut **tx)
             .await?;
         let previous = sqlx::query_scalar::<_, String>(
-            "select event_mac from oath_private.oath_audit_events order by event_id desc limit 1",
+            "select event_mac from auth_private.auth_audit_events order by event_id desc limit 1",
         )
         .fetch_optional(&mut **tx)
         .await?
         .unwrap_or_else(|| "GENESIS".to_string());
         let metadata_text = metadata.to_string();
         let allocated = sqlx::query(
-            "select nextval('oath_private.oath_audit_events_event_id_seq') as event_id,
+            "select nextval('auth_private.auth_audit_events_event_id_seq') as event_id,
                     $1::jsonb::text as metadata",
         )
         .bind(&metadata_text)
@@ -2595,7 +2595,7 @@ mod api {
         );
         let mac = fingerprint(&keys.audit, &canonical);
         sqlx::query(
-            "insert into oath_private.oath_audit_events
+            "insert into auth_private.auth_audit_events
                (event_id,account_id,event_type,occurred_at,previous_event_mac,event_mac,audit_key_version,metadata)
              overriding system value
              values ($1,$2,$3,to_timestamp($4),$5,$6,$7,$8::jsonb)",
@@ -2624,7 +2624,7 @@ mod api {
                 "select event_id,account_id,event_type,
                         extract(epoch from occurred_at)::bigint as occurred_at,
                         previous_event_mac,event_mac,audit_key_version,metadata::text as metadata
-                 from oath_private.oath_audit_events
+                 from auth_private.auth_audit_events
                  where event_id > $1 order by event_id limit 1000",
             )
             .bind(last_event_id)
@@ -2688,7 +2688,7 @@ mod api {
 
     fn rate_limit_client(headers: &HeaderMap) -> Result<String, ApiError> {
         headers
-            .get("x-oath-client-ip")
+            .get("x-auth-client-ip")
             .and_then(|value| value.to_str().ok())
             .filter(|value| !value.is_empty() && value.len() <= 64)
             .and_then(|value| value.parse::<IpAddr>().ok())
@@ -2770,7 +2770,7 @@ mod api {
                 Ok(true)
             } else {
                 match sqlx::query_scalar::<_, String>(
-                    "select event_mac from oath_private.oath_audit_events where event_id=$1",
+                    "select event_mac from auth_private.auth_audit_events where event_id=$1",
                 )
                 .bind(checkpoint.0)
                 .fetch_optional(&pool)
@@ -2840,7 +2840,7 @@ mod api {
                 }
             }
             if let Err(error) =
-                sqlx::query("select oath_private.oath_cleanup_expired_runtime_state()")
+                sqlx::query("select auth_private.auth_cleanup_expired_runtime_state()")
                     .execute(&pool)
                     .await
             {
@@ -2890,7 +2890,7 @@ mod api {
             let task_admission = Arc::clone(&argon_admission);
             let generated = tokio::task::spawn_blocking(move || -> Result<_, String> {
                 let _task_admission = task_admission;
-                let id = generate_oat_id();
+                let id = generate_auth_id();
                 let security_key = generate_security_key();
                 let recovery_key = generate_recovery_key();
                 Ok((
@@ -2924,7 +2924,7 @@ mod api {
             let account_id = Uuid::new_v4();
             let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
             let inserted = sqlx::query(
-                "insert into oath_private.oath_accounts
+                "insert into auth_private.auth_accounts
                    (account_id,id_hash,id_fingerprint,id_key_version,security_code_hash,security_code_key_version)
                  values ($1,$2,$3,$4,$5,$6)",
             )
@@ -2946,7 +2946,7 @@ mod api {
                 return Err(ApiError::internal(error));
             }
             let account_rows = sqlx::query(
-                "insert into oath_private.oath_security_keys
+                "insert into auth_private.auth_security_keys
                    (account_id,security_key_hash,security_key_fingerprint,security_key_key_version)
                  values ($1,$2,$3,$4)",
             )
@@ -2960,7 +2960,7 @@ mod api {
             .rows_affected();
             require_exactly_one(account_rows, "credential-version account upgrade")?;
             let key_rows = sqlx::query(
-                "insert into oath_private.oath_recovery_credentials
+                "insert into auth_private.auth_recovery_credentials
                    (account_id,recovery_key_hash,recovery_key_fingerprint,recovery_key_key_version)
                  values ($1,$2,$3,$4)",
             )
@@ -3020,7 +3020,7 @@ mod api {
                     recovery_failed_attempts,
                     extract(epoch from recovery_throttle_until)::bigint as recovery_throttle_until,
                     billing_status,created_at::text
-             from oath_private.oath_accounts where id_fingerprint=any($1::text[]) for update",
+             from auth_private.auth_accounts where id_fingerprint=any($1::text[]) for update",
         )
         .bind(fingerprints)
         .fetch_optional(&mut **tx)
@@ -3052,7 +3052,7 @@ mod api {
             .collect();
         let row = sqlx::query(
             "select key_id,security_key_hash,security_key_key_version,status
-             from oath_private.oath_security_keys
+             from auth_private.auth_security_keys
              where account_id=$1 and security_key_fingerprint=any($2::text[]) for update",
         )
         .bind(account_id)
@@ -3074,7 +3074,7 @@ mod api {
     ) -> Result<Json<SessionResponse>, ApiError> {
         authorize_internal(&state, &headers)?;
         enforce_rate_limit(&state, &headers, "login", 10).await?;
-        let id_input = Zeroizing::new(if request.id.len() <= OAT_ID_LENGTH {
+        let id_input = Zeroizing::new(if request.id.len() <= AUTH_ID_LENGTH {
             request.id.clone()
         } else {
             DUMMY_ID.to_string()
@@ -3117,7 +3117,7 @@ mod api {
         let key_version = key.as_ref().map_or(0, |value| value.version);
         let keys = Arc::clone(&state.keys);
         let valid_shapes = (
-            validate_generated_credential(&request.id, OAT_ID_LENGTH),
+            validate_generated_credential(&request.id, AUTH_ID_LENGTH),
             validate_code(&request.security_code),
             validate_generated_credential(&request.security_key, SECURITY_KEY_LENGTH),
         );
@@ -3159,7 +3159,7 @@ mod api {
                 let (failures, _, throttle_until) =
                     next_throttle_state(account.failures, timestamp);
                 sqlx::query(
-                    "update oath_private.oath_accounts
+                    "update auth_private.auth_accounts
                          set failed_auth_attempts=$1,throttle_until=to_timestamp($2)
                          where account_id=$3",
                 )
@@ -3209,7 +3209,7 @@ mod api {
             .map_err(ApiError::internal)?;
             let (id_hash, id_fingerprint, code_hash, key_hash, key_fingerprint) = upgraded;
             let account_rows = sqlx::query(
-                "update oath_private.oath_accounts
+                "update auth_private.auth_accounts
                  set id_hash=$1,id_fingerprint=$2,id_key_version=$3,
                      security_code_hash=$4,security_code_key_version=$3
                  where account_id=$5",
@@ -3225,7 +3225,7 @@ mod api {
             .rows_affected();
             require_exactly_one(account_rows, "credential-version account upgrade")?;
             let key_rows = sqlx::query(
-                "update oath_private.oath_security_keys
+                "update auth_private.auth_security_keys
                  set security_key_hash=$1,security_key_fingerprint=$2,security_key_key_version=$3
                  where key_id=$4 and account_id=$5",
             )
@@ -3255,7 +3255,7 @@ mod api {
             .map_err(ApiError::internal)?;
         }
         let reset_rows = sqlx::query(
-            "update oath_private.oath_accounts
+            "update auth_private.auth_accounts
              set failed_auth_attempts=0,throttle_until=null where account_id=$1",
         )
         .bind(account.account_id)
@@ -3268,9 +3268,9 @@ mod api {
         let token_fp = fingerprint(&state.keys.session_fingerprint, &token);
         let expires_at = timestamp + SESSION_TTL_SECONDS;
         let evicted_sessions = sqlx::query(
-            "update oath_private.oath_sessions set revoked_at=now()
+            "update auth_private.auth_sessions set revoked_at=now()
              where session_id in (
-               select session_id from oath_private.oath_sessions
+               select session_id from auth_private.auth_sessions
                where account_id=$1 and revoked_at is null and expires_at > now()
                order by created_at desc,session_id desc offset $2
              )",
@@ -3282,7 +3282,7 @@ mod api {
         .map_err(ApiError::internal)?
         .rows_affected();
         let session_rows = sqlx::query(
-            "insert into oath_private.oath_sessions
+            "insert into auth_private.auth_sessions
                (account_id,authenticating_key_id,token_fingerprint,expires_at)
              values ($1,$2,$3,to_timestamp($4))",
         )
@@ -3325,9 +3325,9 @@ mod api {
         let token_fp = fingerprint(&state.keys.session_fingerprint, token);
         let row = sqlx::query(
             "select a.account_id,s.authenticating_key_id,a.billing_status,a.created_at::text
-             from oath_private.oath_sessions s
-             join oath_private.oath_accounts a on a.account_id=s.account_id
-             join oath_private.oath_security_keys k
+             from auth_private.auth_sessions s
+             join auth_private.auth_accounts a on a.account_id=s.account_id
+             join auth_private.auth_security_keys k
                on k.key_id=s.authenticating_key_id and k.account_id=s.account_id
              where s.token_fingerprint=$1 and s.revoked_at is null and s.expires_at > now()
                and k.status='active'",
@@ -3360,8 +3360,8 @@ mod api {
         let token = bearer(headers)?;
         let token_fingerprint = fingerprint(&state.keys.session_fingerprint, token);
         let valid = sqlx::query_scalar::<_, Uuid>(
-            "select s.session_id from oath_private.oath_sessions s
-             join oath_private.oath_security_keys k
+            "select s.session_id from auth_private.auth_sessions s
+             join auth_private.auth_security_keys k
                on k.key_id=s.authenticating_key_id and k.account_id=s.account_id
              where s.token_fingerprint=$1 and s.account_id=$2 and s.authenticating_key_id=$3
                and s.revoked_at is null and s.expires_at > now() and k.status='active'
@@ -3412,7 +3412,7 @@ mod api {
         )
         .await?;
         let rows = sqlx::query(
-            "select key_id,status,created_at::text from oath_private.oath_security_keys
+            "select key_id,status,created_at::text from auth_private.auth_security_keys
              where account_id=$1 order by created_at,key_id",
         )
         .bind(account_id)
@@ -3449,7 +3449,7 @@ mod api {
         )
         .await?;
         let active = sqlx::query_scalar::<_, i64>(
-            "select count(*) from oath_private.oath_security_keys
+            "select count(*) from auth_private.auth_security_keys
              where account_id=$1 and status='active'",
         )
         .bind(account_id)
@@ -3479,7 +3479,7 @@ mod api {
             let key_id = Uuid::new_v4();
             let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
             sqlx::query(
-                "select account_id from oath_private.oath_accounts where account_id=$1 for update",
+                "select account_id from auth_private.auth_accounts where account_id=$1 for update",
             )
             .bind(account_id)
             .fetch_one(&mut *tx)
@@ -3494,7 +3494,7 @@ mod api {
             )
             .await?;
             let active = sqlx::query_scalar::<_, i64>(
-                "select count(*) from oath_private.oath_security_keys
+                "select count(*) from auth_private.auth_security_keys
                  where account_id=$1 and status='active'",
             )
             .bind(account_id)
@@ -3505,7 +3505,7 @@ mod api {
                 return Err(ApiError::bad_request("active_security_key_limit_reached"));
             }
             let inserted = sqlx::query(
-                "insert into oath_private.oath_security_keys
+                "insert into auth_private.auth_security_keys
                    (key_id,account_id,security_key_hash,security_key_fingerprint,security_key_key_version)
                  values ($1,$2,$3,$4,$5)",
             )
@@ -3569,7 +3569,7 @@ mod api {
         }
         let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
         sqlx::query(
-            "select account_id from oath_private.oath_accounts where account_id=$1 for update",
+            "select account_id from auth_private.auth_accounts where account_id=$1 for update",
         )
         .bind(account_id)
         .fetch_one(&mut *tx)
@@ -3578,7 +3578,7 @@ mod api {
         revalidate_session_in_transaction(&mut tx, &state, &headers, account_id, current_key_id)
             .await?;
         let active = sqlx::query_scalar::<_, i64>(
-            "select count(*) from oath_private.oath_security_keys
+            "select count(*) from auth_private.auth_security_keys
              where account_id=$1 and status='active'",
         )
         .bind(account_id)
@@ -3589,7 +3589,7 @@ mod api {
             return Err(ApiError::bad_request("cannot_ban_last_security_key"));
         }
         let changed = sqlx::query(
-            "update oath_private.oath_security_keys set status='banned',banned_at=now()
+            "update auth_private.auth_security_keys set status='banned',banned_at=now()
              where key_id=$1 and account_id=$2 and status='active'",
         )
         .bind(key_id)
@@ -3605,7 +3605,7 @@ mod api {
             });
         }
         sqlx::query(
-            "update oath_private.oath_sessions set revoked_at=now()
+            "update auth_private.auth_sessions set revoked_at=now()
              where authenticating_key_id=$1 and revoked_at is null",
         )
         .bind(key_id)
@@ -3646,7 +3646,7 @@ mod api {
         .await?;
         let (current_code_hash, current_code_version) = sqlx::query_as::<_, (String, i64)>(
             "select security_code_hash,security_code_key_version
-             from oath_private.oath_accounts where account_id=$1",
+             from auth_private.auth_accounts where account_id=$1",
         )
         .bind(account_id)
         .fetch_one(&state.pool)
@@ -3674,7 +3674,7 @@ mod api {
         .ok_or_else(|| ApiError::bad_request("security_code_must_change"))?;
         let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
         sqlx::query(
-            "select account_id from oath_private.oath_accounts where account_id=$1 for update",
+            "select account_id from auth_private.auth_accounts where account_id=$1 for update",
         )
         .bind(account_id)
         .fetch_one(&mut *tx)
@@ -3683,7 +3683,7 @@ mod api {
         revalidate_session_in_transaction(&mut tx, &state, &headers, account_id, current_key_id)
             .await?;
         let changed = sqlx::query(
-            "update oath_private.oath_accounts set security_code_hash=$1,
+            "update auth_private.auth_accounts set security_code_hash=$1,
              security_code_key_version=$2,failed_auth_attempts=0,throttle_until=null
              where account_id=$3 and security_code_hash=$4",
         )
@@ -3699,7 +3699,7 @@ mod api {
             return Err(ApiError::unauthorized());
         }
         sqlx::query(
-            "update oath_private.oath_sessions set revoked_at=now()
+            "update auth_private.auth_sessions set revoked_at=now()
              where account_id=$1 and revoked_at is null",
         )
         .bind(account_id)
@@ -3730,7 +3730,7 @@ mod api {
         let token_fp = fingerprint(&state.keys.session_fingerprint, token);
         let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
         let account_id = sqlx::query_scalar::<_, Uuid>(
-            "update oath_private.oath_sessions set revoked_at=now()
+            "update auth_private.auth_sessions set revoked_at=now()
              where token_fingerprint=$1 and revoked_at is null
              returning account_id",
         )
@@ -3752,7 +3752,7 @@ mod api {
         } else {
             let known = sqlx::query_scalar::<_, bool>(
                 "select exists(
-                   select 1 from oath_private.oath_sessions where token_fingerprint=$1
+                   select 1 from auth_private.auth_sessions where token_fingerprint=$1
                  )",
             )
             .bind(&token_fp)
@@ -3779,7 +3779,7 @@ mod api {
             .collect();
         let row = sqlx::query(
             "select recovery_id,recovery_key_hash,recovery_key_key_version,status
-             from oath_private.oath_recovery_credentials
+             from auth_private.auth_recovery_credentials
              where account_id=$1 and recovery_key_fingerprint=any($2::text[]) for update",
         )
         .bind(account_id)
@@ -3804,7 +3804,7 @@ mod api {
         if !validate_code(&request.new_security_code) {
             return Err(ApiError::bad_request("security_code_must_be_nine_digits"));
         }
-        let id_input = Zeroizing::new(if request.id.len() <= OAT_ID_LENGTH {
+        let id_input = Zeroizing::new(if request.id.len() <= AUTH_ID_LENGTH {
             request.id.clone()
         } else {
             DUMMY_ID.to_string()
@@ -3844,7 +3844,7 @@ mod api {
         let new_code_input = Zeroizing::new(request.new_security_code.clone());
         let keys = Arc::clone(&state.keys);
         let valid_shapes = (
-            validate_generated_credential(&request.id, OAT_ID_LENGTH),
+            validate_generated_credential(&request.id, AUTH_ID_LENGTH),
             validate_generated_credential(&request.recovery_key, RECOVERY_KEY_LENGTH),
         );
         let argon_admission = acquire_argon_admission(&state)?;
@@ -3888,7 +3888,7 @@ mod api {
                 let (failures, _, throttle_until) =
                     next_throttle_state(account.recovery_failures, timestamp);
                 sqlx::query(
-                    "update oath_private.oath_accounts
+                    "update auth_private.auth_accounts
                      set recovery_failed_attempts=$1,recovery_throttle_until=to_timestamp($2)
                      where account_id=$3",
                 )
@@ -3952,7 +3952,7 @@ mod api {
         let (code_hash, key_hash, key_fp, recovery_hash, recovery_fp, security_key, recovery_key) =
             generated;
         let banned_keys = sqlx::query(
-            "update oath_private.oath_security_keys set status='banned',banned_at=now()
+            "update auth_private.auth_security_keys set status='banned',banned_at=now()
              where account_id=$1 and status='active'",
         )
         .bind(account.account_id)
@@ -3962,7 +3962,7 @@ mod api {
         .rows_affected();
         require_at_least_one(banned_keys, "recovery Security Key revocation")?;
         sqlx::query(
-            "update oath_private.oath_sessions set revoked_at=now()
+            "update auth_private.auth_sessions set revoked_at=now()
              where account_id=$1 and revoked_at is null",
         )
         .bind(account.account_id)
@@ -3970,7 +3970,7 @@ mod api {
         .await
         .map_err(ApiError::internal)?;
         let account_rows = sqlx::query(
-            "update oath_private.oath_accounts set security_code_hash=$1,
+            "update auth_private.auth_accounts set security_code_hash=$1,
              security_code_key_version=$2,failed_auth_attempts=0,throttle_until=null,
              recovery_failed_attempts=0,recovery_throttle_until=null where account_id=$3",
         )
@@ -3983,7 +3983,7 @@ mod api {
         .rows_affected();
         require_exactly_one(account_rows, "recovery account update")?;
         let inserted_key_rows = sqlx::query(
-            "insert into oath_private.oath_security_keys
+            "insert into auth_private.auth_security_keys
                (account_id,security_key_hash,security_key_fingerprint,security_key_key_version)
              values ($1,$2,$3,$4)",
         )
@@ -3997,7 +3997,7 @@ mod api {
         .rows_affected();
         require_exactly_one(inserted_key_rows, "recovery Security Key insertion")?;
         let revoked_recovery_rows = sqlx::query(
-            "update oath_private.oath_recovery_credentials set status='revoked',revoked_at=now()
+            "update auth_private.auth_recovery_credentials set status='revoked',revoked_at=now()
              where recovery_id=$1 and status='active'",
         )
         .bind(recovery.recovery_id)
@@ -4007,7 +4007,7 @@ mod api {
         .rows_affected();
         require_exactly_one(revoked_recovery_rows, "recovery credential revocation")?;
         let inserted_recovery_rows = sqlx::query(
-            "insert into oath_private.oath_recovery_credentials
+            "insert into auth_private.auth_recovery_credentials
                (account_id,recovery_key_hash,recovery_key_fingerprint,recovery_key_key_version)
              values ($1,$2,$3,$4)",
         )
@@ -4059,7 +4059,7 @@ mod api {
         let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
         let account = sqlx::query(
             "select stripe_customer_id,stripe_subscription_id,checkout_generation
-             from oath_private.oath_accounts where account_id=$1 for update",
+             from auth_private.auth_accounts where account_id=$1 for update",
         )
         .bind(request.account_id)
         .fetch_optional(&mut *tx)
@@ -4070,7 +4070,7 @@ mod api {
             code: "account_not_found",
         })?;
         let accepted = sqlx::query(
-            "insert into oath_private.oath_billing_events
+            "insert into auth_private.auth_billing_events
                (stripe_event_id,account_id,stripe_created_at,stripe_subscription_id,
                 checkout_generation) values ($1,$2,$3,$4,$5)
              on conflict (stripe_event_id) do nothing",
@@ -4112,7 +4112,7 @@ mod api {
         let terminal = billing_status_is_terminal(&request.billing_status);
         let retained_subscription = (!terminal).then_some(request.stripe_subscription_id.as_str());
         let changed = sqlx::query(
-            "update oath_private.oath_accounts
+            "update auth_private.auth_accounts
              set billing_status=$1,stripe_customer_id=$2,stripe_subscription_id=$3,
                  stripe_event_created_at=$4,stripe_event_id=$5,checkout_generation=null,
                  checkout_lease_expires_at=null,stripe_checkout_session_id=null
@@ -4163,7 +4163,7 @@ mod api {
         if !has_canonical_json_content_type(request.headers()) {
             return ApiError::unauthorized().into_response();
         }
-        let timestamp_text = match unique_header_value(request.headers(), "x-oath-timestamp") {
+        let timestamp_text = match unique_header_value(request.headers(), "x-auth-timestamp") {
             Ok(Some(value)) => value.to_string(),
             _ => return ApiError::unauthorized().into_response(),
         };
@@ -4176,16 +4176,16 @@ mod api {
             }
             _ => return ApiError::unauthorized().into_response(),
         };
-        let nonce = match unique_header_value(request.headers(), "x-oath-nonce") {
+        let nonce = match unique_header_value(request.headers(), "x-auth-nonce") {
             Ok(Some(value)) if valid_internal_nonce(value) => value.to_string(),
             _ => return ApiError::unauthorized().into_response(),
         };
         let claimed_body_digest =
-            match unique_header_value(request.headers(), "x-oath-content-sha256") {
+            match unique_header_value(request.headers(), "x-auth-content-sha256") {
                 Ok(Some(value)) if valid_lower_hex(value, 32) => value.to_string(),
                 _ => return ApiError::unauthorized().into_response(),
             };
-        let signature = match unique_header_value(request.headers(), "x-oath-signature") {
+        let signature = match unique_header_value(request.headers(), "x-auth-signature") {
             Ok(Some(value)) if valid_lower_hex(value, 32) => hex::decode(value).ok(),
             _ => None,
         };
@@ -4197,7 +4197,7 @@ mod api {
             Ok(value) => value.unwrap_or_default(),
             Err(()) => return ApiError::unauthorized().into_response(),
         };
-        let client_address = match unique_header_value(request.headers(), "x-oath-client-ip") {
+        let client_address = match unique_header_value(request.headers(), "x-auth-client-ip") {
             Ok(value) => value.unwrap_or_default().to_string(),
             Err(()) => return ApiError::unauthorized().into_response(),
         };
@@ -4237,7 +4237,7 @@ mod api {
             return ApiError::unauthorized().into_response();
         }
         let canonical = Zeroizing::new(format!(
-            "OATH-INTERNAL/v2\n{timestamp}\n{nonce}\n{method}\n{path}\n{computed_body_digest}\n{authorization_digest}\n{client_address_digest}"
+            "AUTH-INTERNAL/v2\n{timestamp}\n{nonce}\n{method}\n{path}\n{computed_body_digest}\n{authorization_digest}\n{client_address_digest}"
         ));
         let authorized = valid_internal_signature(
             &state.internal_signing_keys,
@@ -4284,7 +4284,7 @@ mod api {
         }
         let nonce_fingerprint = hex::encode(Sha256::digest(nonce.as_bytes()));
         let inserted = match sqlx::query(
-            "insert into oath_private.oath_internal_request_nonces(nonce_fingerprint,expires_at)
+            "insert into auth_private.auth_internal_request_nonces(nonce_fingerprint,expires_at)
              values ($1,now()+interval '2 minutes')",
         )
         .bind(nonce_fingerprint)
@@ -4310,7 +4310,7 @@ mod api {
         request = Request::from_parts(parts, Body::from(body));
         scrub_verified_service_headers(request.headers_mut());
         request.headers_mut().insert(
-            "x-oath-internal-authenticated",
+            "x-auth-internal-authenticated",
             HeaderValue::from_static(INTERNAL_AUTH_MARKER),
         );
         next.run(request).await
@@ -4318,7 +4318,7 @@ mod api {
 
     fn authorize_internal(state: &ApiState, headers: &HeaderMap) -> Result<(), ApiError> {
         let authorized = headers
-            .get("x-oath-internal-authenticated")
+            .get("x-auth-internal-authenticated")
             .is_some_and(|value| value == INTERNAL_AUTH_MARKER);
         if !authorized {
             Err(ApiError::unauthorized())
@@ -4343,7 +4343,7 @@ mod api {
             "select stripe_customer_id,stripe_subscription_id,checkout_generation,
                     stripe_checkout_session_id,
                     extract(epoch from checkout_lease_expires_at)::bigint as checkout_lease_expires_at
-             from oath_private.oath_accounts where account_id=$1 for update",
+             from auth_private.auth_accounts where account_id=$1 for update",
         )
         .bind(account_id)
         .fetch_one(&mut *tx)
@@ -4385,7 +4385,7 @@ mod api {
         }
         let generation = Uuid::new_v4();
         let changed = sqlx::query(
-            "update oath_private.oath_accounts
+            "update auth_private.auth_accounts
              set checkout_generation=$1,checkout_lease_expires_at=now()+interval '35 minutes',
                  stripe_checkout_session_id=null
              where account_id=$2",
@@ -4432,7 +4432,7 @@ mod api {
         let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
         revalidate_session_in_transaction(&mut tx, &state, &headers, account_id, key_id).await?;
         let changed = sqlx::query(
-            "update oath_private.oath_accounts set stripe_checkout_session_id=$1
+            "update auth_private.auth_accounts set stripe_checkout_session_id=$1
              where account_id=$2 and stripe_subscription_id is null
                and checkout_generation=$3 and checkout_lease_expires_at > now()
                and (stripe_checkout_session_id is null or stripe_checkout_session_id=$1)",
@@ -4463,7 +4463,7 @@ mod api {
         let (account_id, _, _) = session_account(&state, &headers).await?;
         enforce_account_rate_limit(&state, "billing_portal", account_id, 10).await?;
         let customer = sqlx::query_scalar::<_, Option<String>>(
-            "select stripe_customer_id from oath_private.oath_accounts
+            "select stripe_customer_id from auth_private.auth_accounts
              where account_id=$1 and stripe_subscription_id is not null",
         )
         .bind(account_id)
@@ -4512,7 +4512,7 @@ mod api {
             .await
             .map_err(|error| io::Error::other(error.code))?;
         let schema_version = sqlx::query_scalar::<_, i32>(
-            "select version from oath_private.oath_schema_metadata where singleton=true",
+            "select version from auth_private.auth_schema_metadata where singleton=true",
         )
         .fetch_one(&pool)
         .await
@@ -4527,14 +4527,14 @@ mod api {
             .await?
             .ok_or_else(|| io::Error::other("Supabase audit chain verification failed"))?;
         let internal_secret =
-            Zeroizing::new(env::var("OAT_INTERNAL_API_SECRET").map_err(|_| {
-                io::Error::other("OAT_INTERNAL_API_SECRET is required in server mode")
+            Zeroizing::new(env::var("AUTH_INTERNAL_API_SECRET").map_err(|_| {
+                io::Error::other("AUTH_INTERNAL_API_SECRET is required in server mode")
             })?);
-        validate_internal_service_secret(&internal_secret, "OAT_INTERNAL_API_SECRET")?;
+        validate_internal_service_secret(&internal_secret, "AUTH_INTERNAL_API_SECRET")?;
         let mut internal_signing_keys = vec![internal_service_signing_key(&internal_secret)];
-        if let Ok(previous) = env::var("OAT_PREVIOUS_INTERNAL_API_SECRET") {
+        if let Ok(previous) = env::var("AUTH_PREVIOUS_INTERNAL_API_SECRET") {
             let previous = Zeroizing::new(previous);
-            validate_internal_service_secret(&previous, "OAT_PREVIOUS_INTERNAL_API_SECRET")?;
+            validate_internal_service_secret(&previous, "AUTH_PREVIOUS_INTERNAL_API_SECRET")?;
             if bool::from(previous.as_bytes().ct_eq(internal_secret.as_bytes())) {
                 return Err(io::Error::other(
                     "current and previous internal API secrets must differ",
@@ -4545,13 +4545,13 @@ mod api {
         }
         // Retain only fixed-length verifiers in application state; erase loaded plaintext copies.
         drop(internal_secret);
-        let argon_concurrency = match env::var("OAT_ARGON2_CONCURRENCY") {
+        let argon_concurrency = match env::var("AUTH_ARGON2_CONCURRENCY") {
             Ok(value) => value
                 .parse::<usize>()
                 .ok()
                 .filter(|value| (1..=8).contains(value))
                 .ok_or_else(|| {
-                    io::Error::other("OAT_ARGON2_CONCURRENCY must be an integer from 1 through 8")
+                    io::Error::other("AUTH_ARGON2_CONCURRENCY must be an integer from 1 through 8")
                 })?,
             Err(env::VarError::NotPresent) => 2,
             Err(error) => return Err(error.into()),
@@ -4572,21 +4572,21 @@ mod api {
             Arc::clone(&state.audit_healthy),
             Arc::clone(&state.audit_monitor_heartbeat),
         ));
-        let allowed_origin = match env::var("OAT_ALLOWED_ORIGIN") {
+        let allowed_origin = match env::var("AUTH_ALLOWED_ORIGIN") {
             Ok(value) => value,
             Err(env::VarError::NotPresent) if cfg!(debug_assertions) => {
                 "http://localhost:3000".to_string()
             }
             Err(env::VarError::NotPresent) => {
                 return Err(
-                    io::Error::other("OAT_ALLOWED_ORIGIN is required in release builds").into(),
+                    io::Error::other("AUTH_ALLOWED_ORIGIN is required in release builds").into(),
                 );
             }
             Err(error) => return Err(error.into()),
         };
         if !valid_allowed_origin(&allowed_origin, !cfg!(debug_assertions)) {
             return Err(io::Error::other(
-                "OAT_ALLOWED_ORIGIN must be a bare HTTPS origin in release builds",
+                "AUTH_ALLOWED_ORIGIN must be a bare HTTPS origin in release builds",
             )
             .into());
         }
@@ -4644,11 +4644,11 @@ mod api {
                 std::time::Duration::from_secs(REQUEST_TIMEOUT_SECONDS),
             ))
             .with_state(state);
-        let address: SocketAddr = env::var("OAT_BIND_ADDRESS")
+        let address: SocketAddr = env::var("AUTH_BIND_ADDRESS")
             .unwrap_or_else(|_| "0.0.0.0:8080".to_string())
             .parse()?;
         let listener = tokio::net::TcpListener::bind(address).await?;
-        tracing::info!(%address, "OATH security core listening");
+        tracing::info!(%address, "AUTH security core listening");
         axum::serve(listener, app)
             .with_graceful_shutdown(shutdown_signal())
             .await?;
@@ -4722,12 +4722,12 @@ mod api {
             let mut headers = HeaderMap::new();
             assert!(authorize_internal(&state, &headers).is_err());
             headers.insert(
-                "x-oath-internal-authenticated",
+                "x-auth-internal-authenticated",
                 HeaderValue::from_static("attacker-supplied"),
             );
             assert!(authorize_internal(&state, &headers).is_err());
             headers.insert(
-                "x-oath-internal-authenticated",
+                "x-auth-internal-authenticated",
                 HeaderValue::from_static(INTERNAL_AUTH_MARKER),
             );
             assert!(authorize_internal(&state, &headers).is_ok());
@@ -4743,7 +4743,7 @@ mod api {
             let error = authorize_internal(&state, &headers).unwrap_err();
             assert_eq!(error.status, StatusCode::SERVICE_UNAVAILABLE);
             headers.insert(
-                "x-oath-internal-authenticated",
+                "x-auth-internal-authenticated",
                 HeaderValue::from_static("attacker-supplied"),
             );
             let error = authorize_internal(&state, &headers).unwrap_err();
@@ -4924,14 +4924,14 @@ mod api {
         fn service_boundary_headers_are_replaced_and_scrubbed() {
             let mut headers = HeaderMap::new();
             for (name, value) in [
-                ("x-oath-internal-authenticated", "attacker"),
+                ("x-auth-internal-authenticated", "attacker"),
                 ("x-request-id", "attacker-controlled"),
-                ("x-oath-timestamp", "1"),
-                ("x-oath-nonce", "nonce"),
-                ("x-oath-content-sha256", "digest"),
-                ("x-oath-signature", "signature"),
+                ("x-auth-timestamp", "1"),
+                ("x-auth-nonce", "nonce"),
+                ("x-auth-content-sha256", "digest"),
+                ("x-auth-signature", "signature"),
                 ("authorization", "Bearer retained"),
-                ("x-oath-client-ip", "192.0.2.1"),
+                ("x-auth-client-ip", "192.0.2.1"),
             ] {
                 headers.insert(
                     axum::http::HeaderName::from_static(name),
@@ -4939,19 +4939,19 @@ mod api {
                 );
             }
             remove_untrusted_service_headers(&mut headers);
-            assert!(!headers.contains_key("x-oath-internal-authenticated"));
+            assert!(!headers.contains_key("x-auth-internal-authenticated"));
             assert!(!headers.contains_key("x-request-id"));
             scrub_verified_service_headers(&mut headers);
             for name in [
-                "x-oath-timestamp",
-                "x-oath-nonce",
-                "x-oath-content-sha256",
-                "x-oath-signature",
+                "x-auth-timestamp",
+                "x-auth-nonce",
+                "x-auth-content-sha256",
+                "x-auth-signature",
             ] {
                 assert!(!headers.contains_key(name));
             }
             assert!(headers.contains_key("authorization"));
-            assert!(headers.contains_key("x-oath-client-ip"));
+            assert!(headers.contains_key("x-auth-client-ip"));
         }
 
         #[test]
@@ -5026,7 +5026,7 @@ mod api {
             let previous = internal_service_signing_key("signed-service-secret-0000000002");
             assert_eq!(
                 hex::encode(previous),
-                "3e3139c43f8f03d69a64b8ac19761e0204b377508e87bb9aab9b041bc8d333bb"
+                "0a7a99713d014cbdcbb1e05ab302fc496af7e48227b2c3b112e4bdc9b54a20f1"
             );
             let body_digest = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
             let authorization_digest =
@@ -5034,14 +5034,14 @@ mod api {
             let client_address_digest =
                 "17af1cf3d1b5332c53349fc789abdc853bbeea7ed33eff727ff794ab741ccac9";
             let canonical = format!(
-                "OATH-INTERNAL/v2\n1800000000\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nPOST\n/v1/sessions\n{body_digest}\n{authorization_digest}\n{client_address_digest}"
+                "AUTH-INTERNAL/v2\n1800000000\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA\nPOST\n/v1/sessions\n{body_digest}\n{authorization_digest}\n{client_address_digest}"
             );
             let mut signer = HmacSha256::new_from_slice(&previous).unwrap();
             signer.update(canonical.as_bytes());
             let signature = signer.finalize().into_bytes();
             assert_eq!(
                 hex::encode(signature),
-                "5f0baa99426c2140f29af7d05d753dd0bae468227c2a673669633495f40a6b59"
+                "e072ecc5d776de0ed7d1ce4494c2d4a4e0474c9dcd6cdcc921dd5967759694c1"
             );
             assert!(valid_internal_signature(
                 &[current, previous],
@@ -5082,23 +5082,23 @@ mod api {
                 "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA+"
             ));
             let mut headers = HeaderMap::new();
-            headers.append("x-oath-timestamp", HeaderValue::from_static("1800000000"));
+            headers.append("x-auth-timestamp", HeaderValue::from_static("1800000000"));
             assert_eq!(
-                unique_header_value(&headers, "x-oath-timestamp"),
+                unique_header_value(&headers, "x-auth-timestamp"),
                 Ok(Some("1800000000"))
             );
-            headers.append("x-oath-timestamp", HeaderValue::from_static("1800000001"));
-            assert!(unique_header_value(&headers, "x-oath-timestamp").is_err());
+            headers.append("x-auth-timestamp", HeaderValue::from_static("1800000001"));
+            assert!(unique_header_value(&headers, "x-auth-timestamp").is_err());
         }
 
         #[test]
         fn source_rate_limit_identity_requires_and_canonicalizes_ip_addresses() {
             let mut headers = HeaderMap::new();
             assert!(rate_limit_client(&headers).is_err());
-            headers.insert("x-oath-client-ip", HeaderValue::from_static("not-an-ip"));
+            headers.insert("x-auth-client-ip", HeaderValue::from_static("not-an-ip"));
             assert!(rate_limit_client(&headers).is_err());
             headers.insert(
-                "x-oath-client-ip",
+                "x-auth-client-ip",
                 HeaderValue::from_static("2001:0db8:0:0:0:0:0:1"),
             );
             assert_eq!(
@@ -5106,7 +5106,7 @@ mod api {
                 Some("2001:db8::/64")
             );
             headers.insert(
-                "x-oath-client-ip",
+                "x-auth-client-ip",
                 HeaderValue::from_static("2001:db8::ffff:ffff:ffff:ffff"),
             );
             assert_eq!(
@@ -5114,7 +5114,7 @@ mod api {
                 Some("2001:db8::/64")
             );
             headers.insert(
-                "x-oath-client-ip",
+                "x-auth-client-ip",
                 HeaderValue::from_static("2001:db8:0:1::1"),
             );
             assert_eq!(
@@ -5122,14 +5122,14 @@ mod api {
                 Some("2001:db8:0:1::/64")
             );
             headers.insert(
-                "x-oath-client-ip",
+                "x-auth-client-ip",
                 HeaderValue::from_static("::ffff:203.0.113.42"),
             );
             assert_eq!(
                 rate_limit_client(&headers).ok().as_deref(),
                 Some("203.0.113.42")
             );
-            headers.insert("x-oath-client-ip", HeaderValue::from_static("203.0.113.42"));
+            headers.insert("x-auth-client-ip", HeaderValue::from_static("203.0.113.42"));
             assert_eq!(
                 rate_limit_client(&headers).ok().as_deref(),
                 Some("203.0.113.42")
@@ -5143,8 +5143,8 @@ mod api {
             rotating
                 .previous
                 .push(KeySet::derive(&[1_u8; 32], 1).unwrap());
-            let id = "A".repeat(OAT_ID_LENGTH);
-            let other_id = "B".repeat(OAT_ID_LENGTH);
+            let id = "A".repeat(AUTH_ID_LENGTH);
+            let other_id = "B".repeat(AUTH_ID_LENGTH);
             let old_lock = account_attempt_lock_key(&old, &id);
             assert_eq!(old_lock, account_attempt_lock_key(&old, &id));
             assert_eq!(old_lock, account_attempt_lock_key(&rotating, &id));
@@ -5185,7 +5185,7 @@ mod api {
 
 fn print_usage() {
     println!(
-        "OAT authentication system\n\nUsage:\n  auth [user]\n  auth server\n  auth recover\n  auth argon2-bench\n  auth fuzz-smoke\n  auth help"
+        "AUTH authentication system\n\nUsage:\n  auth [user]\n  auth server\n  auth recover\n  auth argon2-bench\n  auth fuzz-smoke\n  auth help"
     );
 }
 
@@ -5231,7 +5231,7 @@ mod fuzzing {
         recovery_key: &str,
     ) -> [bool; 4] {
         [
-            validate_generated_credential(id, OAT_ID_LENGTH),
+            validate_generated_credential(id, AUTH_ID_LENGTH),
             validate_code(code),
             validate_generated_credential(security_key, SECURITY_KEY_LENGTH),
             validate_generated_credential(recovery_key, RECOVERY_KEY_LENGTH),
@@ -5248,7 +5248,7 @@ mod fuzzing {
     pub fn exercise_recovery_request(id: &str, recovery_key: &str, code: &str, timestamp: i64) {
         let request = RecoveryRequest::new(id, recovery_key, code, timestamp);
         let _ = (
-            request.oat_id.len(),
+            request.auth_id.len(),
             request.recovery_key.len(),
             request.new_code.len(),
             request.timestamp,
@@ -5442,12 +5442,12 @@ mod tests {
     fn insert_user(
         d: &mut Connection,
         k: &KeySet,
-        oat_id: &str,
+        auth_id: &str,
         code: &str,
         security_key: &str,
     ) -> (i64, i64) {
-        let rh = hash_secret(oat_id, &k.id_pepper).unwrap();
-        let rf = fingerprint(&k.id_fingerprint, oat_id);
+        let rh = hash_secret(auth_id, &k.id_pepper).unwrap();
+        let rf = fingerprint(&k.id_fingerprint, auth_id);
         let ch = hash_secret(code, &k.code_pepper).unwrap();
         d.execute("INSERT INTO users(id_hash,id_fingerprint,id_key_version,security_code_hash,security_code_key_version)VALUES(?1,?2,1,?3,1)",params![rh,rf,ch]).unwrap();
         let u = d.last_insert_rowid();
@@ -5490,10 +5490,10 @@ mod tests {
             CREDENTIAL_ALPHABET.iter().copied().collect();
         assert_eq!(CREDENTIAL_ALPHABET.len(), 90);
         assert_eq!(unique_alphabet.len(), CREDENTIAL_ALPHABET.len());
-        let id = generate_oat_id();
+        let id = generate_auth_id();
         let key = generate_security_key();
         let recovery = generate_recovery_key();
-        assert!(validate_generated_credential(&id, OAT_ID_LENGTH));
+        assert!(validate_generated_credential(&id, AUTH_ID_LENGTH));
         assert!(validate_generated_credential(&key, SECURITY_KEY_LENGTH));
         assert!(validate_generated_credential(
             &recovery,
@@ -5513,7 +5513,7 @@ mod tests {
             .iter()
             .copied()
             .cycle()
-            .take(OAT_ID_LENGTH)
+            .take(AUTH_ID_LENGTH)
             .map(char::from)
             .collect();
         let valid_key: String = CREDENTIAL_ALPHABET
@@ -5530,7 +5530,7 @@ mod tests {
             .take(RECOVERY_KEY_LENGTH)
             .map(char::from)
             .collect();
-        assert!(validate_generated_credential(&valid_id, OAT_ID_LENGTH));
+        assert!(validate_generated_credential(&valid_id, AUTH_ID_LENGTH));
         assert!(validate_generated_credential(
             &valid_key,
             SECURITY_KEY_LENGTH
@@ -5624,7 +5624,7 @@ mod tests {
         let second = insert_key(&d, &k, user, &second_secret, "active");
         let banned_secret = "3".repeat(SECURITY_KEY_LENGTH);
         let banned = insert_key(&d, &k, user, &banned_secret, "banned");
-        let other_id = "4".repeat(OAT_ID_LENGTH);
+        let other_id = "4".repeat(AUTH_ID_LENGTH);
         let other_secret = "4".repeat(SECURITY_KEY_LENGTH);
         let (_, other_key) = insert_user(&mut d, &k, &other_id, "444444444", &other_secret);
         assert!(
@@ -5913,7 +5913,7 @@ mod tests {
         let k = keys();
         let mut d = db();
         let (u, k1) = insert_user(&mut d, &k, DUMMY_ID, DUMMY_CODE, DUMMY_SECURITY_KEY);
-        let r = generate_oat_id();
+        let r = generate_auth_id();
         let second_key = "1".repeat(SECURITY_KEY_LENGTH);
         let (u2, k2) = insert_user(&mut d, &k, &r, "123456789", &second_key);
         assert_eq!(u2, u + 1);
@@ -5943,7 +5943,7 @@ mod tests {
             let (user, key) = insert_user(&mut d, &k, DUMMY_ID, DUMMY_CODE, DUMMY_SECURITY_KEY);
             let mut c = creds(user, key);
             match field {
-                0 => c.id = "1".repeat(OAT_ID_LENGTH),
+                0 => c.id = "1".repeat(AUTH_ID_LENGTH),
                 1 => c.code = "111111111".into(),
                 _ => c.security_key = "1".repeat(SECURITY_KEY_LENGTH),
             }
@@ -5956,7 +5956,7 @@ mod tests {
                 .unwrap()
                 .is_some()
         );
-        let other_id = "2".repeat(OAT_ID_LENGTH);
+        let other_id = "2".repeat(AUTH_ID_LENGTH);
         let other_key = "2".repeat(SECURITY_KEY_LENGTH);
         insert_user(&mut d, &k, &other_id, "222222222", &other_key);
         let cross = Credentials {
@@ -6220,7 +6220,7 @@ mod tests {
     fn concurrent_immediate_audit_writes_keep_unique_ids_and_valid_chain() {
         use std::sync::{Arc, Barrier};
         let path =
-            std::env::temp_dir().join(format!("oat-audit-{}-{}.db", std::process::id(), now()));
+            std::env::temp_dir().join(format!("auth-audit-{}-{}.db", std::process::id(), now()));
         let k = keys();
         let mut initial = Connection::open(&path).unwrap();
         migrate_database(&mut initial, &k).unwrap();
@@ -6275,11 +6275,8 @@ mod tests {
     #[test]
     fn concurrent_failed_authentication_cannot_bypass_persistent_throttle() {
         use std::sync::{Arc, Barrier};
-        let path = std::env::temp_dir().join(format!(
-            "oat-auth-stress-{}-{}.db",
-            std::process::id(),
-            now()
-        ));
+        let path =
+            std::env::temp_dir().join(format!("auth-stress-{}-{}.db", std::process::id(), now()));
         let k = keys();
         let mut initial = Connection::open(&path).unwrap();
         migrate_database(&mut initial, &k).unwrap();
