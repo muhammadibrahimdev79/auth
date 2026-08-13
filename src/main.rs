@@ -2579,7 +2579,50 @@ mod api {
             || row.get::<String, _>("effective_application_name") != "auth-security-core"
             || (!row.get::<bool, _>("tls_active") && !allow_insecure_local_database);
         if unsafe_role {
-            tracing::error!(%role_name, "database connection does not satisfy the least-privilege runtime policy");
+            let mut failed = Vec::new();
+            let checks = [
+                (role_name != "auth_app", "role_name"),
+                (row.get::<bool, _>("rolsuper"), "superuser"),
+                (row.get::<bool, _>("rolcreatedb"), "createdb"),
+                (row.get::<bool, _>("rolcreaterole"), "createrole"),
+                (row.get::<bool, _>("rolreplication"), "replication"),
+                (row.get::<bool, _>("rolbypassrls"), "bypassrls"),
+                (!row.get::<bool, _>("rolcanlogin"), "login"),
+                (!(1..=25).contains(&connection_limit), "connection_limit"),
+                (!row.get::<bool, _>("runtime_member"), "runtime_membership"),
+                (row.get::<bool, _>("can_create_database_objects"), "database_create"),
+                (row.get::<bool, _>("can_create_public_objects"), "public_create"),
+                (row.get::<bool, _>("can_create_private_objects"), "private_create"),
+                (row.get::<bool, _>("can_mutate_existing_audit"), "audit_mutation"),
+                (row.get::<bool, _>("can_directly_delete_maintenance_state"), "maintenance_delete"),
+                (!row.get::<bool, _>("cleanup_function_hardened"), "cleanup_function"),
+                (row.get::<bool, _>("update_column_policy_mismatch"), "update_columns"),
+                (row.get::<bool, _>("insert_column_policy_mismatch"), "insert_columns"),
+                (row.get::<bool, _>("select_column_policy_mismatch"), "select_columns"),
+                (row.get::<bool, _>("rls_policy_mismatch"), "rls_policies"),
+                (row.get::<i64, _>("extra_role_count") != 0, "extra_roles"),
+                (row.get::<String, _>("effective_search_path") != "pg_catalog", "search_path"),
+                (row.get::<String, _>("effective_statement_timeout") != "15s", "statement_timeout"),
+                (row.get::<String, _>("effective_lock_timeout") != "5s", "lock_timeout"),
+                (row.get::<String, _>("effective_idle_tx_timeout") != "30s", "idle_transaction_timeout"),
+                (row.get::<String, _>("effective_synchronous_commit") != "on", "synchronous_commit"),
+                (row.get::<String, _>("effective_row_security") != "on", "row_security"),
+                (row.get::<String, _>("effective_read_only") != "off", "read_only"),
+                (row.get::<String, _>("effective_client_encoding") != "UTF8", "client_encoding"),
+                (row.get::<String, _>("effective_timezone") != "UTC", "timezone"),
+                (row.get::<String, _>("effective_datestyle") != "ISO, MDY", "datestyle"),
+                (row.get::<String, _>("effective_application_name") != "auth-security-core", "application_name"),
+                (!row.get::<bool, _>("tls_active") && !allow_insecure_local_database, "tls"),
+            ];
+            for (is_failed, name) in checks {
+                if is_failed {
+                    failed.push(name);
+                }
+            }
+            tracing::error!(
+                "database least-privilege policy failed checks: {}",
+                failed.join(",")
+            );
             return Err(ApiError::internal(
                 "database connection must use the TLS-protected least-privilege AUTH runtime role",
             ));
