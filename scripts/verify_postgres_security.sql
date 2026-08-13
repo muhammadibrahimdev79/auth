@@ -70,7 +70,7 @@ begin
       ('default_transaction_read_only', 'off'),
       ('client_encoding', 'utf8'),
       ('timezone', 'utc'),
-      ('datestyle', 'iso, ymd')
+      ('datestyle', 'iso, mdy')
     ) as expected(setting_name, setting_value)
     where not exists (
       select 1

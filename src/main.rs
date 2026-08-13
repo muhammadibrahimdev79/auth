@@ -1690,7 +1690,7 @@ mod api {
     const SESSION_TTL_SECONDS: i64 = 15 * 60;
     const MAX_ACTIVE_SESSIONS: i64 = 8;
     const MAX_JSON_BYTES: usize = 16 * 1024;
-    const POSTGRES_SCHEMA_VERSION: i32 = 14;
+    const POSTGRES_SCHEMA_VERSION: i32 = 15;
     const INTERNAL_REQUEST_MAX_SKEW_SECONDS: i64 = 30;
     const MINIMUM_TRUSTED_UNIX_TIMESTAMP: i64 = 1_704_067_200;
     const REQUEST_TIMEOUT_SECONDS: u64 = 20;
@@ -2211,7 +2211,8 @@ mod api {
             env::var("DATABASE_URL").map_err(|_| ApiError::internal("DATABASE_URL is required"))?,
         );
         let options = PgConnectOptions::from_str(&database_url)
-            .map_err(|_| ApiError::internal("DATABASE_URL is invalid"))?;
+            .map_err(|_| ApiError::internal("DATABASE_URL is invalid"))?
+            .application_name("auth-security-core");
         if cfg!(debug_assertions)
             && env::var("AUTH_ALLOW_INSECURE_DATABASE").as_deref() == Ok("true")
         {
@@ -2233,7 +2234,6 @@ mod api {
             ));
         }
         Ok(options
-            .application_name("auth-security-core")
             .ssl_mode(PgSslMode::VerifyFull)
             .ssl_root_cert_from_pem(certificate))
     }
@@ -2565,7 +2565,7 @@ mod api {
             || row.get::<String, _>("effective_read_only") != "off"
             || row.get::<String, _>("effective_client_encoding") != "UTF8"
             || row.get::<String, _>("effective_timezone") != "UTC"
-            || row.get::<String, _>("effective_datestyle") != "ISO, YMD"
+            || row.get::<String, _>("effective_datestyle") != "ISO, MDY"
             || row.get::<String, _>("effective_application_name") != "auth-security-core"
             || (!row.get::<bool, _>("tls_active") && !allow_insecure_local_database);
         if unsafe_role {
