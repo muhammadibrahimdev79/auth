@@ -133,7 +133,11 @@ jobs:
             cat /tmp/auth-server.log
             exit 1
           fi
-      - run: python3 scripts/integration_smoke.py
+      - run: |
+          if ! python3 scripts/integration_smoke.py; then
+            cat /tmp/auth-server.log
+            exit 1
+          fi
       - name: Prove cross-account sessions are rejected by PostgreSQL
         run: |
           if psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -c "
