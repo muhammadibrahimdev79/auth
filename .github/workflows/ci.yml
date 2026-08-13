@@ -285,7 +285,7 @@ jobs:
           done
           echo 'runtime can invoke constrained cleanup but cannot directly delete state'
       - if: always()
-        run: cat /tmp/auth-server.log
+        run: test ! -f /tmp/auth-server.log || cat /tmp/auth-server.log
 
   secret-scan:
     runs-on: ubuntu-24.04

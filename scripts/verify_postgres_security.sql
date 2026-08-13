@@ -5,7 +5,7 @@ declare
   rls_table_count integer;
   unexpected_memberships integer;
 begin
-  if (select version from auth_private.auth_schema_metadata where singleton = true) is distinct from 14 then
+  if (select version from auth_private.auth_schema_metadata where singleton = true) is distinct from 15 then
     raise exception 'unexpected AUTH schema version';
   end if;
 
