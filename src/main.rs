@@ -4519,6 +4519,7 @@ mod api {
             .max_lifetime(std::time::Duration::from_secs(1_800))
             .connect_with(database_options().map_err(|error| io::Error::other(error.code))?)
             .await?;
+        tracing::info!("database connection established; verifying runtime security policy");
         verify_runtime_database_role(&pool)
             .await
             .map_err(|error| io::Error::other(error.code))?;
