@@ -2487,7 +2487,18 @@ mod api {
         )
         .fetch_one(pool)
         .await
-        .map_err(|_| ApiError::internal("database runtime role verification failed"))?;
+        .map_err(|error| {
+            let database_error_code = error
+                .as_database_error()
+                .and_then(|database_error| database_error.code())
+                .map(|code| code.into_owned())
+                .unwrap_or_else(|| "not_available".to_string());
+            tracing::error!(
+                %database_error_code,
+                "database runtime role verification query failed"
+            );
+            ApiError::internal("database runtime role verification failed")
+        })?;
         let role_name: String = row.get("role_name");
         let connection_limit = row.get::<i32, _>("rolconnlimit");
         let unsafe_role = role_name != "auth_app"
