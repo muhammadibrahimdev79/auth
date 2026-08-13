@@ -4556,14 +4556,29 @@ mod api {
         }
         let keys = Arc::new(load_keys()?);
         let dummy = Arc::new(create_dummy_hashes(&keys).map_err(io::Error::other)?);
+        tracing::info!("cryptographic configuration loaded; validating database configuration");
+        let connect_options = database_options().map_err(|error| {
+            tracing::error!("database configuration validation failed");
+            io::Error::other(error.code)
+        })?;
+        tracing::info!("database configuration validated; establishing connection");
         let pool = PgPoolOptions::new()
             .min_connections(1)
             .max_connections(20)
             .acquire_timeout(std::time::Duration::from_secs(10))
             .idle_timeout(std::time::Duration::from_secs(300))
             .max_lifetime(std::time::Duration::from_secs(1_800))
-            .connect_with(database_options().map_err(|error| io::Error::other(error.code))?)
-            .await?;
+            .connect_with(connect_options)
+            .await
+            .map_err(|error| {
+                let database_error_code = error
+                    .as_database_error()
+                    .and_then(|database_error| database_error.code())
+                    .map(|code| code.into_owned())
+                    .unwrap_or_else(|| "not_available".to_string());
+                tracing::error!(%database_error_code, "database connection failed");
+                io::Error::other("database connection failed")
+            })?;
         tracing::info!("database connection established; verifying runtime security policy");
         verify_runtime_database_role(&pool)
             .await
