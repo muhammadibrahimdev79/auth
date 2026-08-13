@@ -2501,6 +2501,41 @@ mod api {
         })?;
         let role_name: String = row.get("role_name");
         let connection_limit = row.get::<i32, _>("rolconnlimit");
+        tracing::info!(
+            %role_name,
+            connection_limit,
+            role_superuser = row.get::<bool, _>("rolsuper"),
+            role_createdb = row.get::<bool, _>("rolcreatedb"),
+            role_createrole = row.get::<bool, _>("rolcreaterole"),
+            role_replication = row.get::<bool, _>("rolreplication"),
+            role_bypassrls = row.get::<bool, _>("rolbypassrls"),
+            role_can_login = row.get::<bool, _>("rolcanlogin"),
+            runtime_member = row.get::<bool, _>("runtime_member"),
+            can_create_database_objects = row.get::<bool, _>("can_create_database_objects"),
+            can_create_public_objects = row.get::<bool, _>("can_create_public_objects"),
+            can_create_private_objects = row.get::<bool, _>("can_create_private_objects"),
+            can_mutate_existing_audit = row.get::<bool, _>("can_mutate_existing_audit"),
+            can_directly_delete_maintenance_state = row.get::<bool, _>("can_directly_delete_maintenance_state"),
+            cleanup_function_hardened = row.get::<bool, _>("cleanup_function_hardened"),
+            update_column_policy_mismatch = row.get::<bool, _>("update_column_policy_mismatch"),
+            insert_column_policy_mismatch = row.get::<bool, _>("insert_column_policy_mismatch"),
+            select_column_policy_mismatch = row.get::<bool, _>("select_column_policy_mismatch"),
+            rls_policy_mismatch = row.get::<bool, _>("rls_policy_mismatch"),
+            extra_role_count = row.get::<i64, _>("extra_role_count"),
+            effective_search_path = %row.get::<String, _>("effective_search_path"),
+            effective_statement_timeout = %row.get::<String, _>("effective_statement_timeout"),
+            effective_lock_timeout = %row.get::<String, _>("effective_lock_timeout"),
+            effective_idle_tx_timeout = %row.get::<String, _>("effective_idle_tx_timeout"),
+            effective_synchronous_commit = %row.get::<String, _>("effective_synchronous_commit"),
+            effective_row_security = %row.get::<String, _>("effective_row_security"),
+            effective_read_only = %row.get::<String, _>("effective_read_only"),
+            effective_client_encoding = %row.get::<String, _>("effective_client_encoding"),
+            effective_timezone = %row.get::<String, _>("effective_timezone"),
+            effective_datestyle = %row.get::<String, _>("effective_datestyle"),
+            effective_application_name = %row.get::<String, _>("effective_application_name"),
+            tls_active = row.get::<bool, _>("tls_active"),
+            "database runtime security policy values"
+        );
         let unsafe_role = role_name != "auth_app"
             || row.get::<bool, _>("rolsuper")
             || row.get::<bool, _>("rolcreatedb")
