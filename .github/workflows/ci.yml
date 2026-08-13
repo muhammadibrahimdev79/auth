@@ -129,7 +129,10 @@ jobs:
             curl --fail --silent http://127.0.0.1:8080/healthz && break
             sleep 1
           done
-          curl --fail --silent http://127.0.0.1:8080/healthz
+          if ! curl --fail --silent http://127.0.0.1:8080/healthz; then
+            cat /tmp/auth-server.log
+            exit 1
+          fi
       - run: python3 scripts/integration_smoke.py
       - name: Prove cross-account sessions are rejected by PostgreSQL
         run: |
