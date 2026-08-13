@@ -1792,6 +1792,16 @@ mod api {
                 code: "internal_error",
             }
         }
+
+        fn database(error: sqlx::Error) -> Self {
+            let database_error_code = error
+                .as_database_error()
+                .and_then(|database_error| database_error.code())
+                .map(|code| code.into_owned())
+                .unwrap_or_else(|| "not_available".to_string());
+            tracing::error!(%database_error_code, "security core database operation failed");
+            Self::internal(error)
+        }
     }
 
     fn require_exactly_one(rows: u64, operation: &'static str) -> Result<(), ApiError> {
@@ -3136,10 +3146,10 @@ mod api {
             DUMMY_SECURITY_KEY.to_string()
         });
         let timestamp = now();
-        let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
+        let mut tx = state.pool.begin().await.map_err(ApiError::database)?;
         let account = find_account(&mut tx, &state.keys, &id_input)
             .await
-            .map_err(ApiError::internal)?;
+            .map_err(ApiError::database)?;
         // Keep the indexed lookup count identical for known and unknown IDs.
         let lookup_account_id = account
             .as_ref()
@@ -3861,17 +3871,17 @@ mod api {
             "0".repeat(RECOVERY_KEY_LENGTH)
         });
         let timestamp = now();
-        let mut tx = state.pool.begin().await.map_err(ApiError::internal)?;
+        let mut tx = state.pool.begin().await.map_err(ApiError::database)?;
         let account = find_account(&mut tx, &state.keys, &id_input)
             .await
-            .map_err(ApiError::internal)?;
+            .map_err(ApiError::database)?;
         // Match login's fixed query shape so recovery cannot enumerate registered IDs.
         let lookup_account_id = account
             .as_ref()
             .map_or_else(Uuid::nil, |value| value.account_id);
         let recovery = find_recovery(&mut tx, &state.keys, lookup_account_id, &recovery_input)
             .await
-            .map_err(ApiError::internal)?;
+            .map_err(ApiError::database)?;
         let id_hash = account.as_ref().map_or_else(
             || state.dummy.id_hash.clone(),
             |value| value.id_hash.clone(),
@@ -3943,7 +3953,7 @@ mod api {
                 .bind(account.account_id)
                 .execute(&mut *tx)
                 .await
-                .map_err(ApiError::internal)?;
+                .map_err(ApiError::database)?;
             }
             append_audit(
                 &mut tx,
@@ -3954,8 +3964,8 @@ mod api {
                 json!({}),
             )
             .await
-            .map_err(ApiError::internal)?;
-            tx.commit().await.map_err(ApiError::internal)?;
+            .map_err(ApiError::database)?;
+            tx.commit().await.map_err(ApiError::database)?;
             return Err(ApiError::unauthorized());
         }
         let account = account.ok_or_else(|| ApiError::internal("missing recovered account"))?;
@@ -3971,8 +3981,8 @@ mod api {
                 json!({}),
             )
             .await
-            .map_err(ApiError::internal)?;
-            tx.commit().await.map_err(ApiError::internal)?;
+            .map_err(ApiError::database)?;
+            tx.commit().await.map_err(ApiError::database)?;
             return Err(ApiError::bad_request("security_code_must_change"));
         }
         let keys = Arc::clone(&state.keys);
@@ -4004,7 +4014,7 @@ mod api {
         .bind(account.account_id)
         .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?
+        .map_err(ApiError::database)?
         .rows_affected();
         require_at_least_one(banned_keys, "recovery Security Key revocation")?;
         sqlx::query(
@@ -4014,7 +4024,7 @@ mod api {
         .bind(account.account_id)
         .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?;
+        .map_err(ApiError::database)?;
         let account_rows = sqlx::query(
             "update auth_private.auth_accounts set security_code_hash=$1,
              security_code_key_version=$2,failed_auth_attempts=0,throttle_until=null,
@@ -4025,7 +4035,7 @@ mod api {
         .bind(account.account_id)
         .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?
+        .map_err(ApiError::database)?
         .rows_affected();
         require_exactly_one(account_rows, "recovery account update")?;
         let inserted_key_rows = sqlx::query(
@@ -4039,7 +4049,7 @@ mod api {
         .bind(state.keys.version)
         .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?
+        .map_err(ApiError::database)?
         .rows_affected();
         require_exactly_one(inserted_key_rows, "recovery Security Key insertion")?;
         let revoked_recovery_rows = sqlx::query(
@@ -4049,7 +4059,7 @@ mod api {
         .bind(recovery.recovery_id)
         .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?
+        .map_err(ApiError::database)?
         .rows_affected();
         require_exactly_one(revoked_recovery_rows, "recovery credential revocation")?;
         let inserted_recovery_rows = sqlx::query(
@@ -4063,7 +4073,7 @@ mod api {
         .bind(state.keys.version)
         .execute(&mut *tx)
         .await
-        .map_err(ApiError::internal)?
+        .map_err(ApiError::database)?
         .rows_affected();
         require_exactly_one(
             inserted_recovery_rows,
@@ -4078,8 +4088,8 @@ mod api {
             json!({}),
         )
         .await
-        .map_err(ApiError::internal)?;
-        tx.commit().await.map_err(ApiError::internal)?;
+        .map_err(ApiError::database)?;
+        tx.commit().await.map_err(ApiError::database)?;
         Ok(Json(RecoveryResponse {
             security_key: security_key.to_string(),
             recovery_key: recovery_key.to_string(),
