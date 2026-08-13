@@ -41,11 +41,6 @@ revoke select (expires_at) on auth_private.auth_internal_request_nonces
 drop policy auth_runtime_internal_request_nonces_delete
   on auth_private.auth_internal_request_nonces;
 
-create index auth_sessions_expires_cleanup_idx
-  on auth_private.auth_sessions(expires_at);
-create index auth_sessions_revoked_cleanup_idx
-  on auth_private.auth_sessions(revoked_at) where revoked_at is not null;
-
 update auth_private.auth_schema_metadata set version = 13 where singleton = true;
 
 commit;

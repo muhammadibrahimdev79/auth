@@ -11,22 +11,30 @@ $$;
 do $$
 begin
   if not exists (select 1 from pg_roles where rolname = 'auth_runtime') then
-    create role auth_runtime
-      nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
+    create role auth_runtime nologin;
   end if;
   if not exists (select 1 from pg_roles where rolname = 'auth_app') then
-    create role auth_app
-      login inherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls
-      connection limit 25 password null;
+    create role auth_app login inherit connection limit 25 password null;
   end if;
 end;
 $$;
 
-alter role auth_runtime
-  nologin nosuperuser nocreatedb nocreaterole noreplication nobypassrls;
-alter role auth_app
-  login inherit nosuperuser nocreatedb nocreaterole noreplication nobypassrls
-  connection limit 25;
+alter role auth_runtime nologin;
+alter role auth_app login inherit connection limit 25;
+
+do $$
+begin
+  if exists (
+    select 1
+    from pg_roles
+    where rolname in ('auth_runtime', 'auth_app')
+      and (rolsuper or rolcreatedb or rolcreaterole or rolreplication or rolbypassrls)
+  ) then
+    raise exception 'AUTH roles have unsafe privileges and cannot be used';
+  end if;
+end;
+$$;
+
 alter role auth_app set search_path = pg_catalog;
 alter role auth_app set statement_timeout = '15s';
 alter role auth_app set lock_timeout = '5s';

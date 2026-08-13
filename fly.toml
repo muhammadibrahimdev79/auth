@@ -1,4 +1,4 @@
-app = "auth-security-core"
+app = "auth-best-securest"
 primary_region = "nrt"
 kill_signal = "SIGTERM"
 kill_timeout = "30s"
