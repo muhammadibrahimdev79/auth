@@ -5,7 +5,7 @@ declare
   rls_table_count integer;
   unexpected_memberships integer;
 begin
-  if (select version from auth_private.auth_schema_metadata where singleton = true) is distinct from 15 then
+  if (select version from auth_private.auth_schema_metadata where singleton = true) is distinct from 16 then
     raise exception 'unexpected AUTH schema version';
   end if;
 
@@ -64,7 +64,7 @@ begin
       ('search_path', 'pg_catalog'),
       ('statement_timeout', '15s'),
       ('lock_timeout', '5s'),
-      ('idle_in_transaction_session_timeout', '15s'),
+      ('idle_in_transaction_session_timeout', '30s'),
       ('synchronous_commit', 'on'),
       ('row_security', 'on'),
       ('default_transaction_read_only', 'off'),

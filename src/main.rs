@@ -1690,7 +1690,7 @@ mod api {
     const SESSION_TTL_SECONDS: i64 = 15 * 60;
     const MAX_ACTIVE_SESSIONS: i64 = 8;
     const MAX_JSON_BYTES: usize = 16 * 1024;
-    const POSTGRES_SCHEMA_VERSION: i32 = 15;
+    const POSTGRES_SCHEMA_VERSION: i32 = 16;
     const INTERNAL_REQUEST_MAX_SKEW_SECONDS: i64 = 30;
     const MINIMUM_TRUSTED_UNIX_TIMESTAMP: i64 = 1_704_067_200;
     const REQUEST_TIMEOUT_SECONDS: u64 = 20;
@@ -2569,7 +2569,7 @@ mod api {
             || row.get::<String, _>("effective_search_path") != "pg_catalog"
             || row.get::<String, _>("effective_statement_timeout") != "15s"
             || row.get::<String, _>("effective_lock_timeout") != "5s"
-            || row.get::<String, _>("effective_idle_tx_timeout") != "15s"
+            || row.get::<String, _>("effective_idle_tx_timeout") != "30s"
             || row.get::<String, _>("effective_synchronous_commit") != "on"
             || row.get::<String, _>("effective_row_security") != "on"
             || row.get::<String, _>("effective_read_only") != "off"
